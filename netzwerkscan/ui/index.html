@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>NetzwerkScan</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="kopf">
+    <div class="marke">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="4" cy="5" r="2"/><circle cx="20" cy="5" r="2"/><circle cx="4" cy="19" r="2"/><circle cx="20" cy="19" r="2"/><path d="M6 6.5l4 4M18 6.5l-4 4M6 17.5l4-4M18 17.5l-4-4"/></svg>
+      <span>NetzwerkScan</span>
+      <span class="version" id="version"></span>
+    </div>
+    <div class="kopf-rechts">
+      <span class="pille" id="admin-status" hidden>ohne Admin-Rechte</span>
+      <span class="pille" id="nmap-status">nmap wird geprüft …</span>
+      <button class="icon-knopf" id="theme-knopf" title="Hell/Dunkel umschalten" aria-label="Hell/Dunkel umschalten">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="seitenleiste">
+      <section class="karte">
+        <label for="ziele" class="feld-titel">Scan-Ziele</label>
+        <p class="feld-hilfe">Teilnetze, einzelne IPs oder Bereiche, getrennt durch Komma oder neue Zeile. Mit # beginnen Kommentare.</p>
+        <textarea id="ziele" spellcheck="false" placeholder="10.0.0.0/21&#10;10.0.8.0/21&#10;192.168.50.0/24&#10;10.1.0.10-10.1.0.80"></textarea>
+        <div class="pruefung" id="ziele-pruefung"></div>
+      </section>
+
+      <section class="karte">
+        <label for="ausnahmen" class="feld-titel">Ausnahmen <span class="optional">optional</span></label>
+        <p class="feld-hilfe">Empfindliche Geräte, die nicht gescannt werden sollen (z. B. Steuerungen, Telefonanlage).</p>
+        <textarea id="ausnahmen" class="klein" spellcheck="false" placeholder="10.0.0.1&#10;10.0.5.0/28"></textarea>
+        <div class="pruefung" id="ausnahmen-pruefung"></div>
+      </section>
+
+      <section class="karte optionen">
+        <label for="profil" class="feld-titel">Scan-Profil</label>
+        <select id="profil"></select>
+        <label class="schalter"><input type="checkbox" id="schonend"> Schonend (max. 100 Pakete/s, für empfindliche Geräte)</label>
+        <label class="schalter"><input type="checkbox" id="cve"> CVE-Abgleich über die NVD (sendet nur Software-Versionen)</label>
+        <details class="erweitert">
+          <summary>Erweitert</summary>
+          <label for="nvd-schluessel" class="feld-hilfe">NVD-API-Schlüssel (optional, macht den CVE-Abgleich ca. 8× schneller)</label>
+          <input type="password" id="nvd-schluessel" autocomplete="off" spellcheck="false" placeholder="kostenlos auf nvd.nist.gov">
+        </details>
+      </section>
+
+      <button class="haupt-knopf" id="start-knopf" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>
+        <span>Scan starten</span>
+      </button>
+      <div class="fortschritt" id="fortschritt" hidden>
+        <div class="fortschritt-kopf"><span id="phase"></span><span id="prozent"></span></div>
+        <div class="leiste"><div id="leiste-fuellung"></div></div>
+      </div>
+      <p class="meldung" id="start-meldung" role="status"></p>
+    </aside>
+
+    <main class="inhalt">
+      <div class="kennzahlen">
+        <div class="kachel"><span class="kachel-wert" id="k-hosts">–</span><span class="kachel-name">Geräte</span></div>
+        <div class="kachel"><span class="kachel-wert" id="k-ports">–</span><span class="kachel-name">Offene Ports</span></div>
+        <div class="kachel kritisch"><span class="kachel-wert" id="k-kritisch">–</span><span class="kachel-name">Kritisch / Hoch</span></div>
+        <div class="kachel neu"><span class="kachel-wert" id="k-neu">–</span><span class="kachel-name" id="k-neu-name">Neu seit letztem Scan</span></div>
+      </div>
+
+      <div class="werkzeugleiste">
+        <nav class="reiter" role="tablist">
+          <button role="tab" class="aktiv" data-reiter="geraete">Geräte</button>
+          <button role="tab" data-reiter="verlauf">Verlauf</button>
+          <button role="tab" data-reiter="traffic">Traffic-Analyse</button>
+        </nav>
+        <div class="werkzeug-rechts" id="geraete-werkzeuge">
+          <input type="search" id="suche" placeholder="Suchen nach IP, Name, Dienst, CVE …">
+          <select id="f-risiko" aria-label="Nach Risiko filtern">
+            <option value="">Alle Risiken</option><option value="kritisch">Kritisch</option><option value="hoch">Hoch</option>
+            <option value="mittel">Mittel</option><option value="niedrig">Niedrig</option><option value="info">Info</option>
+          </select>
+          <select id="f-rolle" aria-label="Nach Gerätetyp filtern"><option value="">Alle Gerätetypen</option></select>
+          <button class="zweit-knopf" id="export-knopf" disabled title="Verfügbar nach dem ersten Scan">HTML exportieren</button>
+        </div>
+      </div>
+
+      <section class="tab" id="tab-geraete">
+        <div class="scan-kopf" id="scan-kopf" hidden></div>
+        <div id="host-liste" class="host-liste"></div>
+        <div class="leer" id="leer">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <h2>Noch kein Scan</h2>
+          <p>Trage links deine Teilnetze ein und starte den Scan. Die gefundenen Geräte erscheinen hier, sobald sie geprüft sind.</p>
+        </div>
+      </section>
+
+      <section class="tab" id="tab-verlauf" hidden>
+        <div class="karte">
+          <div class="karte-kopf">
+            <h2>Gespeicherte Scans</h2>
+            <button class="zweit-knopf" id="import-knopf">Früheren nmap-Scan (XML) importieren</button>
+          </div>
+          <p class="feld-hilfe">Jeder neue Scan wird automatisch mit dem vorherigen verglichen. Importierte nmap-XML-Dateien dienen als Vergleichsbasis.</p>
+          <table class="tabelle"><thead><tr><th>Datum</th><th>Ziele</th><th>Geräte</th><th>Profil</th><th></th></tr></thead><tbody id="verlauf-liste"></tbody></table>
+          <p class="feld-hilfe" id="datenordner"></p>
+        </div>
+      </section>
+
+      <section class="tab" id="tab-traffic" hidden>
+        <div class="karte">
+          <h2>Passive Traffic-Analyse</h2>
+          <p class="feld-hilfe">Sucht nach unverschlüsselten Protokollen, Klartext-Anmeldungen, ARP-Auffälligkeiten, DNS-Fehlern, LLMNR/NBT-NS und verdächtigen Ports. Es wird nur zugehört, nichts gesendet. Zugangsdaten werden nie angezeigt.</p>
+          <div class="traffic-steuerung">
+            <select id="t-schnittstelle" aria-label="Netzwerkkarte"></select>
+            <input type="number" id="t-sekunden" min="5" max="3600" value="60" aria-label="Sekunden"> <span class="feld-hilfe">Sekunden</span>
+            <button class="zweit-knopf" id="t-live">Live mithören</button>
+            <span class="trenner">oder</span>
+            <button class="zweit-knopf" id="t-pcap">PCAP-Datei öffnen</button>
+            <button class="zweit-knopf" id="t-stopp" hidden>Stopp</button>
+          </div>
+          <p class="meldung" id="t-meldung"></p>
+        </div>
+        <div id="t-ergebnis"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

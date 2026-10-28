@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<nmaprun scanner="nmap" args="nmap -sV -O 10.0.0.0/24" start="1761000000" version="7.95">
+<host><status state="up"/>
+<address addr="10.0.0.20" addrtype="ipv4"/><address addr="00:15:5D:01:02:03" addrtype="mac" vendor="Microsoft"/>
+<hostnames><hostname name="altserver.firma.local" type="PTR"/></hostnames>
+<ports>
+<port protocol="tcp" portid="135"><state state="open"/><service name="msrpc" product="Microsoft Windows RPC" ostype="Windows"/></port>
+<port protocol="tcp" portid="445"><state state="open"/><service name="microsoft-ds"/></port>
+<port protocol="tcp" portid="3389"><state state="open"/><service name="ms-wbt-server" product="Microsoft Terminal Services" tunnel="ssl"/>
+<script id="rdp-ntlm-info" output="&#xa;  Target_Name: FIRMA&#xa;  DNS_Computer_Name: altserver.firma.local&#xa;  Product_Version: 6.1.7601&#xa;"/>
+<script id="ssl-cert" output="Subject: commonName=altserver.firma.local&#xa;Issuer: commonName=altserver.firma.local&#xa;Not valid before: 2020-01-01T00:00:00&#xa;Not valid after:  2021-01-01T00:00:00"/></port>
+<port protocol="tcp" portid="80"><state state="open"/><service name="http" product="Microsoft IIS httpd" version="7.5"><cpe>cpe:/a:microsoft:internet_information_services:7.5</cpe></service>
+<script id="http-server-header" output="Microsoft-IIS/7.5"/></port>
+<port protocol="tcp" portid="5900"><state state="open"/><service name="vnc" product="RealVNC"/><script id="vnc-info" output="&#xa;  Protocol version: 3.8&#xa;  Security types: &#xa;    None (1)"/></port>
+<port protocol="tcp" portid="139"><state state="closed"/><service name="netbios-ssn"/></port>
+</ports>
+<os><osmatch name="Microsoft Windows Server 2008 R2 SP1" accuracy="98"/><osmatch name="Microsoft Windows 7" accuracy="90"/></os>
+<hostscript>
+<script id="smb-protocols" output="&#xa;  dialects: &#xa;    NT LM 0.12 (SMBv1) [dangerous, but default]&#xa;    2:0:2&#xa;    2:1:0"/>
+<script id="smb2-security-mode" output="&#xa;  2:1:0: &#xa;    Message signing enabled but not required"/>
+</hostscript>
+</host>
+<host><status state="up"/>
+<address addr="10.0.0.30" addrtype="ipv4"/>
+<ports>
+<port protocol="tcp" portid="22"><state state="open"/><service name="ssh" product="OpenSSH" version="7.4" extrainfo="protocol 2.0"><cpe>cpe:/a:openbsd:openssh:7.4</cpe></service>
+<script id="ssh2-enum-algos" output="&#xa;  kex_algorithms: (2)&#xa;      curve25519-sha256&#xa;      diffie-hellman-group1-sha1&#xa;  encryption_algorithms: (2)&#xa;      aes128-ctr&#xa;      aes128-cbc"/></port>
+<port protocol="tcp" portid="502"><state state="open"/><service name="mbap"/></port>
+</ports>
+</host>
+<host><status state="down"/><address addr="10.0.0.40" addrtype="ipv4"/></host>
+</nmaprun>
