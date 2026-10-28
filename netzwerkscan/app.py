@@ -9,6 +9,8 @@ Python-Funktionen zur Verfügung (Aufruf in JavaScript über window.pywebview.ap
 
 from __future__ import annotations
 
+import logging
+import logging.handlers
 import os
 import subprocess
 import sys
@@ -276,7 +278,19 @@ class Api:
         self._traffic_abbruch.set()
 
 
+def protokoll_einrichten(ordner: Path) -> None:
+    """Fehler (auch die von pywebview) landen in %APPDATA%\\NetzwerkScan\\netzwerkscan.log – die .exe hat keine Konsole."""
+    handler = logging.handlers.RotatingFileHandler(ordner / "netzwerkscan.log", maxBytes=500_000, backupCount=1,
+                                                   encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    logging.getLogger().addHandler(handler)
+    logging.getLogger().setLevel(logging.WARNING)
+    logging.getLogger("netzwerkscan").setLevel(logging.INFO)
+    logging.getLogger("netzwerkscan").info("NetzwerkScan %s startet", __version__)
+
+
 def main() -> None:
+    protokoll_einrichten(einstellungen.datenordner())
     api = Api()
     api._fenster = webview.create_window(
         title=f"NetzwerkScan {__version__}",
