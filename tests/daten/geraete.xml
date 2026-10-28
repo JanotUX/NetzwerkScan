@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<nmaprun scanner="nmap" args="nmap -sV -O --osscan-guess 10.0.0.0/24" start="1761600000" version="7.95">
+<host><status state="up" reason="echo-reply" reason_ttl="127"/>
+<address addr="10.0.0.50" addrtype="ipv4"/>
+<hostnames><hostname name="pc-050.firma.local" type="PTR"/></hostnames>
+<ports>
+<port protocol="tcp" portid="135"><state state="open" reason="syn-ack" reason_ttl="127"/><service name="msrpc" product="Microsoft Windows RPC" ostype="Windows"/></port>
+<port protocol="tcp" portid="445"><state state="open" reason="syn-ack" reason_ttl="127"/><service name="microsoft-ds"/></port>
+<port protocol="tcp" portid="3389"><state state="open" reason="syn-ack" reason_ttl="127"/><service name="ms-wbt-server" product="Microsoft Terminal Services" tunnel="ssl"/>
+<script id="rdp-ntlm-info" output="&#xa;  Target_Name: FIRMA&#xa;  NetBIOS_Domain_Name: FIRMA&#xa;  NetBIOS_Computer_Name: PC-050&#xa;  DNS_Domain_Name: firma.local&#xa;  DNS_Computer_Name: pc-050.firma.local&#xa;  Product_Version: 10.0.26100&#xa;  System_Time: 2026-10-28T09:00:00+00:00"/></port>
+</ports>
+<os><osmatch name="Microsoft Windows 11 21H2" accuracy="95"><osclass type="general purpose" vendor="Microsoft" osfamily="Windows" osgen="11" accuracy="95"/></osmatch></os>
+<hostscript>
+<script id="nbstat" output="NetBIOS name: PC-050, NetBIOS user: &lt;unknown&gt;, NetBIOS MAC: 00:11:22:33:44:55 (Dell)"/>
+</hostscript>
+</host>
+<host><status state="up" reason="echo-reply" reason_ttl="63"/>
+<address addr="10.0.0.60" addrtype="ipv4"/>
+<ports>
+<port protocol="tcp" portid="22"><state state="open" reason="syn-ack" reason_ttl="63"/><service name="ssh" product="OpenSSH" version="8.2p1 Ubuntu 4ubuntu0.11" extrainfo="Ubuntu Linux; protocol 2.0" ostype="Linux"><cpe>cpe:/a:openbsd:openssh:8.2p1</cpe></service></port>
+</ports>
+<os><osmatch name="Linux 4.15 - 5.19" accuracy="96"><osclass type="general purpose" vendor="Linux" osfamily="Linux" osgen="5.X" accuracy="96"/></osmatch></os>
+</host>
+<host><status state="up" reason="echo-reply" reason_ttl="254"/>
+<address addr="10.0.0.70" addrtype="ipv4"/>
+<ports>
+<port protocol="tcp" portid="80"><state state="open" reason="syn-ack" reason_ttl="254"/><service name="http" product="HP-ChaiSOE" version="1.0"/>
+<script id="http-title" output="HP LaserJet MFP M426fdn"/></port>
+<port protocol="udp" portid="161"><state state="open|filtered" reason="no-response" reason_ttl="0"/><service name="snmp"/>
+<script id="snmp-sysdescr" output="HP ETHERNET MULTI-ENVIRONMENT,ROM none,JETDIRECT,JD153,EEPROM JSI23900&#xa;  System uptime: 12 days, 3:04:05.06 (104784506 timeticks)"/></port>
+<port protocol="udp" portid="1900"><state state="open|filtered" reason="no-response" reason_ttl="0"/><service name="upnp"/>
+<script id="upnp-info" output="&#xa;10.0.0.70&#xa;    Server: HP HTTP Server; HP LaserJet MFP M426fdn - F6W17A; Serial Number: VNB3K12345; Built:Thu Jan 01, 2026 10:00:00AM {20260101}&#xa;    Location: http://10.0.0.70:8080/DeviceDescription.xml&#xa;      Name: HP LaserJet MFP M426fdn&#xa;      Manufacturer: HP&#xa;      Model Name: LaserJet MFP M426fdn&#xa;      Model Version: 1.0"/></port>
+<port protocol="udp" portid="5353"><state state="open|filtered" reason="no-response" reason_ttl="0"/><service name="zeroconf"/></port>
+</ports>
+</host>
+<host><status state="up" reason="echo-reply" reason_ttl="64"/>
+<address addr="10.0.0.80" addrtype="ipv4"/><address addr="F0:18:98:AA:BB:CC" addrtype="mac" vendor="Apple"/>
+<ports>
+<port protocol="tcp" portid="22"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="ssh" product="OpenSSH" version="9.6" extrainfo="protocol 2.0"/></port>
+<port protocol="tcp" portid="445"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="microsoft-ds"/></port>
+<port protocol="udp" portid="5353"><state state="open" reason="udp-response" reason_ttl="64"/><service name="mdns"/>
+<script id="dns-service-discovery" output="&#xa;  22/tcp ssh&#xa;    Address=10.0.0.80&#xa;  445/tcp smb&#xa;    Address=10.0.0.80&#xa;  0/tcp device-info&#xa;    model=MacBookPro18,3&#xa;    osxvers=23&#xa;    Address=10.0.0.80"/></port>
+</ports>
+</host>
+<host><status state="up" reason="echo-reply" reason_ttl="127"/>
+<address addr="10.0.0.90" addrtype="ipv4"/>
+</host>
+</nmaprun>
