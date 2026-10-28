@@ -63,12 +63,14 @@ def nmap_status() -> NmapStatus:
     if not pfad:
         return NmapStatus(
             gefunden=False,
-            hinweis="nmap wurde nicht gefunden. Bitte von nmap.org/download installieren "
-            "(der Windows-Installer bringt Npcap mit) und die App neu starten.",
+            hinweis="nmap wurde nicht gefunden. Bitte installieren (der Windows-Installer bringt Npcap mit). "
+            "Die App erkennt nmap danach automatisch, ein Neustart ist nicht nötig.",
         )
     try:
+        # stdin ausdrücklich schließen: In der .exe ohne Konsole gibt es sonst keinen gültigen Handle.
         ausgabe = subprocess.run(
-            [pfad, "--version"], capture_output=True, text=True, timeout=15, creationflags=OHNE_KONSOLE
+            [pfad, "--version"], capture_output=True, stdin=subprocess.DEVNULL, text=True, errors="replace",
+            timeout=15, creationflags=OHNE_KONSOLE,
         ).stdout
     except (OSError, subprocess.TimeoutExpired) as fehler:
         return NmapStatus(gefunden=False, pfad=pfad, hinweis=f"nmap gefunden, aber nicht startbar: {fehler}")
@@ -76,7 +78,48 @@ def nmap_status() -> NmapStatus:
     treffer = re.search(r"Nmap version ([\w.]+)", ausgabe)
     status = NmapStatus(gefunden=True, pfad=pfad, version=treffer.group(1) if treffer else "unbekannt")
     if sys.platform == "win32":
-        status.npcap = "npcap" in ausgabe.lower()
+        status.npcap = npcap_installiert()
         if not status.npcap:
-            status.hinweis = "Npcap fehlt. MAC-Adressen und Betriebssystem-Erkennung sind dann eingeschränkt."
+            status.hinweis = (
+                "Npcap fehlt. Ohne Npcap kann nmap unter Windows kaum scannen. Bitte den nmap-Installer erneut "
+                "ausführen und Npcap mit auswählen."
+            )
     return status
+
+
+def npcap_installiert() -> bool:
+    """Npcap legt seine Bibliothek immer unter System32\\Npcap ab."""
+    windir = os.environ.get("SystemRoot", r"C:\Windows")
+    return os.path.isfile(os.path.join(windir, "System32", "Npcap", "wpcap.dll"))
+
+
+# Kennung des offiziellen nmap-Pakets in winget (Herausgeber "Insecure.Com LLC").
+WINGET_PAKET = "Insecure.Nmap"
+
+
+def winget_suchen() -> str | None:
+    """Pfad zu winget (Windows-Paketmanager) oder None."""
+    if sys.platform != "win32":
+        return None
+    lokal = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WindowsApps", "winget.exe")
+    if os.path.isfile(lokal):
+        return lokal
+    os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
+    return shutil.which("winget")
+
+
+def nmap_installieren() -> None:
+    """
+    Startet "winget install Insecure.Nmap" in einem sichtbaren Konsolenfenster.
+    --interactive zeigt den normalen nmap-Installer, damit Npcap mit ausgewählt werden kann
+    (Npcap lässt sich in der kostenlosen Version nicht unbeaufsichtigt installieren).
+    """
+    winget = winget_suchen()
+    if not winget:
+        raise RuntimeError("winget ist auf diesem PC nicht verfügbar. Bitte nmap von nmap.org/download installieren.")
+    subprocess.Popen(
+        [winget, "install", "--exact", "--id", WINGET_PAKET, "--interactive", "--source", "winget",
+         "--accept-source-agreements", "--accept-package-agreements"],
+        stdin=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NEW_CONSOLE,
+    )

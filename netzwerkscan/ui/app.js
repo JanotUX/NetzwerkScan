@@ -17,6 +17,24 @@ let speicherTimer = null;
 let statusTimer = null;
 let trafficTimer = null;
 
+let nmapOk = false;
+let nmapTimer = null;
+
+// Jeder Aufruf der Python-Seite läuft über diese Hülle: Schlägt er fehl, erscheint die Fehlermeldung
+// in der Oberfläche (statt still zu verschwinden) und der Aufruf liefert null.
+function apiMitFehleranzeige(roh) {
+  return new Proxy({}, {
+    get: (_, name) => async (...argumente) => {
+      try {
+        return await roh[name](...argumente);
+      } catch (fehler) {
+        meldung(`Fehler (${String(name)}): ${fehler?.message || fehler}`, true);
+        return null;
+      }
+    },
+  });
+}
+
 const zustand = {
   hosts: [],          // aktuell angezeigte Geräte
   scanId: null,       // angezeigter gespeicherter Scan
@@ -40,6 +58,52 @@ function el(tag, attribute = {}, ...kinder) {
     knoten.append(kind instanceof Node ? kind : document.createTextNode(String(kind)));
   }
   return knoten;
+}
+
+const KOPIER_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
+
+async function inZwischenablage(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Rückfall für ältere WebView-Versionen
+    const feld = el("textarea", { "aria-hidden": "true" });
+    feld.value = text;
+    feld.style.cssText = "position:fixed;opacity:0;left:-9999px";
+    document.body.append(feld);
+    feld.select();
+    const ok = document.execCommand("copy");
+    feld.remove();
+    return ok;
+  }
+}
+
+function kopierKnopf(text, beschreibung = "Kopieren") {
+  const knopf = el("button", { class: "kopieren", type: "button", title: `${beschreibung}: ${text}`, "aria-label": beschreibung });
+  knopf.innerHTML = KOPIER_ICON;  // festes Symbol, keine Daten aus dem Netz
+  knopf.addEventListener("click", async (ereignis) => {
+    ereignis.preventDefault();   // im Kopf der Karte nicht auf-/zuklappen
+    ereignis.stopPropagation();
+    const ok = await inZwischenablage(text);
+    knopf.classList.toggle("ok", ok);
+    knopf.title = ok ? `Kopiert: ${text}` : "Kopieren nicht möglich";
+    setTimeout(() => { knopf.classList.remove("ok"); knopf.title = `${beschreibung}: ${text}`; }, 1500);
+  });
+  return knopf;
+}
+
+function mitKopieren(text, beschreibung) {
+  return text ? el("span", { class: "ip-zeile" }, text, kopierKnopf(text, beschreibung)) : "–";
+}
+
+const WEB_DIENSTE = /^(http|https|http-alt|https-alt|http-proxy)$/;
+
+function webLink(ip, p) {
+  if (!(WEB_DIENSTE.test(p.dienst) || p.dienst.startsWith("http"))) return "";
+  const https = p.tunnel === "ssl" || p.dienst.startsWith("https") || [443, 8443, 9443].includes(p.port);
+  const url = `${https ? "https" : "http"}://${ip}:${Number(p.port)}/`;
+  return el("a", { href: url, target: "_blank", rel: "noopener noreferrer", class: "oeffnen", title: url, text: "Im Browser öffnen" });
 }
 
 function badge(schwere, text) {
@@ -81,10 +145,21 @@ document.querySelectorAll(".reiter button").forEach((knopf) => {
 
 function nmapAnzeigen(status) {
   const pille = $("nmap-status");
+  const warVorher = nmapOk;
+  nmapOk = status.gefunden;
+  const karte = $("nmap-karte");
+  karte.hidden = status.gefunden && !status.hinweis;
+  $("nmap-titel").textContent = status.gefunden ? "Npcap fehlt" : "nmap fehlt";
+  $("nmap-text").textContent = status.hinweis || "";
+  $("nmap-installieren").textContent = status.gefunden ? "nmap-Installer erneut starten" : "Mit winget installieren";
+  clearTimeout(nmapTimer);
+  if (!status.gefunden || status.hinweis) {
+    // Solange etwas fehlt, regelmäßig nachsehen: nach der Installation ist kein Neustart nötig.
+    nmapTimer = setTimeout(nmapPruefen, 4000);
+  }
   if (!status.gefunden) {
     pille.className = "pille fehler";
     pille.textContent = "nmap fehlt";
-    meldung(status.hinweis, true);
   } else if (status.hinweis) {
     pille.className = "pille warn";
     pille.textContent = `nmap ${status.version} · ohne Npcap`;
@@ -93,7 +168,24 @@ function nmapAnzeigen(status) {
     pille.textContent = `nmap ${status.version}`;
   }
   pille.title = status.hinweis || status.pfad || "";
+  if (!warVorher && nmapOk && zustandGeladen) meldung(`nmap ${status.version} gefunden, du kannst scannen.`);
+  startKnopfAktualisieren();
 }
+
+let zustandGeladen = false;
+
+async function nmapPruefen() {
+  const status = await api.nmap_pruefen();
+  if (status) nmapAnzeigen(status);
+}
+
+$("nmap-pruefen").addEventListener("click", nmapPruefen);
+$("nmap-installieren").addEventListener("click", async () => {
+  const antwort = await api.nmap_installieren();
+  if (!antwort) return;
+  $("nmap-text").textContent = antwort.meldung;
+  if (!antwort.ok) meldung(antwort.meldung, true);
+});
 
 // ---------- Eingaben prüfen ----------
 
@@ -111,6 +203,7 @@ let eingabeGueltig = false;
 
 async function eingabenPruefen() {
   const ergebnis = await api.ziele_pruefen($("ziele").value, $("ausnahmen").value);
+  if (!ergebnis) return;
   pruefungAnzeigen($("ziele-pruefung"), ergebnis.ziele, false);
   pruefungAnzeigen($("ausnahmen-pruefung"), ergebnis.ausnahmen, true);
   eingabeGueltig = ergebnis.ziele.ok && ergebnis.ausnahmen.fehler.length === 0;
@@ -121,7 +214,7 @@ function startKnopfAktualisieren() {
   const knopf = $("start-knopf");
   knopf.classList.toggle("abbrechen", zustand.scanLaeuft);
   knopf.querySelector("span").textContent = zustand.scanLaeuft ? "Scan abbrechen" : "Scan starten";
-  knopf.disabled = !zustand.scanLaeuft && !eingabeGueltig;
+  knopf.disabled = !zustand.scanLaeuft && !(eingabeGueltig && nmapOk);
 }
 
 function optionenLesen() {
@@ -145,10 +238,19 @@ function beiEingabe() {
 for (const id of ["ziele", "ausnahmen", "nvd-schluessel"]) $(id).addEventListener("input", beiEingabe);
 for (const id of ["profil", "schonend", "cve"]) $(id).addEventListener("change", beiEingabe);
 
+let toastTimer = null;
+
 function meldung(text, fehler = false) {
   const element = $("start-meldung");
   element.textContent = text || "";
   element.classList.toggle("fehler", fehler);
+  // Zusätzlich unten rechts einblenden, damit die Meldung auch bei gescrollter Seitenleiste sichtbar ist.
+  const toast = $("toast");
+  clearTimeout(toastTimer);
+  toast.textContent = text || "";
+  toast.classList.toggle("fehler", fehler);
+  toast.hidden = !text;
+  if (text) toastTimer = setTimeout(() => { toast.hidden = true; }, fehler ? 12000 : 6000);
 }
 
 // ---------- Scan ----------
@@ -163,6 +265,7 @@ $("start-knopf").addEventListener("click", async () => {
   clearTimeout(speicherTimer);
   await api.einstellungen_speichern({ nvd_schluessel: $("nvd-schluessel").value });
   const antwort = await api.scan_starten($("ziele").value, $("ausnahmen").value, optionenLesen());
+  if (!antwort) return;
   meldung(antwort.meldung, !antwort.ok);
   if (!antwort.ok) return;
   zustand.scanLaeuft = true;
@@ -170,7 +273,7 @@ $("start-knopf").addEventListener("click", async () => {
   zustand.scanId = null;
   zustand.vergleichMit = "";
   $("scan-kopf").hidden = true;
-  $("export-knopf").disabled = true;
+  exportKnoepfe(false);
   $("fortschritt").hidden = false;
   startKnopfAktualisieren();
   hostsAnzeigen();
@@ -179,6 +282,11 @@ $("start-knopf").addEventListener("click", async () => {
 
 async function statusAbfragen() {
   const status = await api.scan_status(zustand.hosts.length);
+  if (!status) {
+    // Verbindung zur Python-Seite gestört: in 3 s erneut versuchen, der Scan läuft im Hintergrund weiter.
+    statusTimer = setTimeout(statusAbfragen, 3000);
+    return;
+  }
   zustand.hosts.push(...status.hosts);
   if (status.hosts.length) hostsAnzeigen();
   $("phase").textContent = status.phase || "";
@@ -215,12 +323,14 @@ function kennzahlen(hosts, verschwunden) {
 
 function hostKarte(h) {
   const innen = el("div", { class: "host-innen" });
-  innen.append(tabelle(["MAC-Adresse", "Hersteller", "Hostname", "Betriebssystem"],
-    [[h.mac || "–", h.hersteller || "–", h.hostname || "–", h.os ? `${h.os}${h.os_genauigkeit ? ` (${h.os_genauigkeit} %)` : ""}` : "–"]]));
+  innen.append(tabelle(["IP-Adresse", "MAC-Adresse", "Hersteller", "Hostname", "Betriebssystem"],
+    [[mitKopieren(h.ip, "IP kopieren"), mitKopieren(h.mac, "MAC kopieren"), h.hersteller || "–", mitKopieren(h.hostname, "Hostname kopieren"),
+      h.os ? `${h.os}${h.os_genauigkeit ? ` (${h.os_genauigkeit} %)` : ""}` : "–"]]));
   if (h.aenderungen?.length) innen.append(el("div", { class: "hinweis-box", text: "Änderungen seit dem letzten Scan: " + h.aenderungen.join(" · ") }));
   if (h.ports.length) {
-    innen.append(tabelle(["Port", "Dienst", "Software / Version", "Details"], h.ports.map((p) => [
+    innen.append(tabelle(["Port", "Dienst", "Software / Version", "Details", ""], h.ports.map((p) => [
       `${p.port}/${p.protokoll}`, p.dienst + (p.tunnel ? ` (${p.tunnel})` : ""), [p.produkt, p.version].filter(Boolean).join(" ") || "–", p.zusatz || "",
+      webLink(h.ip, p) || "",
     ])));
   } else {
     innen.append(el("div", { class: "sub", text: "Keine offenen TCP-Ports gefunden." }));
@@ -248,7 +358,8 @@ function hostKarte(h) {
   const vergleich = h.status_vergleich ? el("span", { class: `tag ${h.status_vergleich}`, text: h.status_vergleich === "neu" ? "neu" : "verändert" }) : null;
   const karte = el("details", { class: `host risiko-${h.risiko}` },
     el("summary", {},
-      el("div", {}, el("div", { class: "ip", text: h.ip }), el("div", { class: "sub", text: h.hostname || "–" })),
+      el("div", {}, el("div", { class: "ip-zeile" }, el("span", { class: "ip", text: h.ip }), kopierKnopf(h.ip, "IP kopieren")),
+        el("div", { class: "sub", text: h.hostname || "–" })),
       el("div", {}, el("div", {}, h.rolle || "Unbekannt", vergleich),
         el("div", { class: "sub", text: `${h.os || "Betriebssystem unbekannt"} · ${h.ports.length} offene Ports${h.cves.length ? ` · ${h.cves.length} CVEs` : ""}${h.hersteller ? ` · ${h.hersteller}` : ""}` })),
       badge(h.risiko),
@@ -260,6 +371,7 @@ function hostKarte(h) {
     ...h.ports.map((p) => `${p.port} ${p.dienst} ${p.produkt} ${p.version}`), ...h.cves.map((c) => c.id),
     ...h.funde.map((f) => f.titel)].join(" ").toLowerCase();
   karte.dataset.risiko = h.risiko;
+  karte.dataset.ip = h.ip;
   karte.dataset.rolle = h.rolle || "";
   return karte;
 }
@@ -297,6 +409,15 @@ function filtern() {
 
 for (const id of ["suche", "f-risiko", "f-rolle"]) $(id).addEventListener("input", filtern);
 
+document.addEventListener("keydown", (ereignis) => {
+  if ((ereignis.ctrlKey || ereignis.metaKey) && ereignis.key.toLowerCase() === "f") {
+    ereignis.preventDefault();
+    document.querySelector('[data-reiter="geraete"]').click();
+    $("suche").focus();
+    $("suche").select();
+  }
+});
+
 function scanKopf(scan) {
   const kopf = $("scan-kopf");
   const datum = new Date(scan.gestartet).toLocaleString("de-DE");
@@ -309,28 +430,46 @@ function scanKopf(scan) {
 
 async function scanOeffnen(scanId) {
   const scan = await api.scan_laden(scanId);
+  if (!scan) return;
   zustand.scanId = scanId;
   zustand.hosts = scan.hosts;
   zustand.vergleichMit = scan.vergleich_mit;
   zustand.verschwunden = scan.verschwunden.length;
   scanKopf(scan);
   hostsAnzeigen();
-  $("export-knopf").disabled = false;
-  $("export-knopf").title = "";
+  exportKnoepfe(true);
   document.querySelectorAll("#verlauf-liste tr").forEach((tr) => tr.classList.toggle("aktiv", tr.dataset.id === scanId));
+}
+
+function exportKnoepfe(aktiv) {
+  for (const id of ["export-knopf", "csv-knopf", "ips-kopieren"]) $(id).disabled = !aktiv;
+  $("export-knopf").title = aktiv ? "Bericht als HTML-Datei speichern und öffnen" : "Verfügbar nach dem ersten Scan";
 }
 
 $("export-knopf").addEventListener("click", async () => {
   if (!zustand.scanId) return;
-  const mitTraffic = Boolean(letzterTraffic) && confirm("Ergebnisse der Traffic-Analyse in den Bericht aufnehmen?");
-  const antwort = await api.html_exportieren(zustand.scanId, mitTraffic);
-  if (antwort.meldung) meldung(antwort.meldung, !antwort.ok);
+  meldung("Bericht wird erstellt …");
+  // Ergebnisse einer Traffic-Analyse aus dieser Sitzung kommen automatisch mit in den Bericht.
+  const antwort = await api.html_exportieren(zustand.scanId, Boolean(letzterTraffic));
+  if (antwort) meldung(antwort.meldung, !antwort.ok);
+});
+
+$("csv-knopf").addEventListener("click", async () => {
+  if (!zustand.scanId) return;
+  const antwort = await api.csv_exportieren(zustand.scanId);
+  if (antwort) meldung(antwort.meldung, !antwort.ok);
+});
+
+$("ips-kopieren").addEventListener("click", async () => {
+  const ips = [...$("host-liste").children].filter((k) => !k.hidden).map((k) => k.dataset.ip);
+  const ok = ips.length && await inZwischenablage(ips.join("\r\n"));
+  meldung(ok ? `${ips.length} IP-Adressen kopiert.` : "Keine IP-Adressen zum Kopieren.", !ok);
 });
 
 // ---------- Verlauf ----------
 
 async function verlaufLaden(liste) {
-  const scans = liste || await api.scans_liste();
+  const scans = liste || await api.scans_liste() || [];
   $("verlauf-liste").replaceChildren(...scans.map((s) => {
     const zeile = el("tr", { "data-id": s.id },
       el("td", { text: new Date(s.gestartet).toLocaleString("de-DE") + (s.abgebrochen ? " (abgebrochen)" : "") }),
@@ -353,6 +492,7 @@ async function verlaufLaden(liste) {
 
 $("import-knopf").addEventListener("click", async () => {
   const antwort = await api.xml_importieren();
+  if (!antwort) return;
   if (antwort.meldung) meldung(antwort.meldung, !antwort.ok);
   if (antwort.ok) verlaufLaden(antwort.scans);
 });
@@ -366,6 +506,10 @@ async function trafficVorbereiten() {
   if (trafficGeladen) return;
   trafficGeladen = true;
   const info = await api.traffic_info();
+  if (!info) {
+    trafficGeladen = false;
+    return;
+  }
   const auswahl = $("t-schnittstelle");
   auswahl.replaceChildren(...info.schnittstellen.map((s) => el("option", { value: s.name, text: `${s.beschreibung}${s.ip ? ` (${s.ip})` : ""}` })));
   $("t-live").disabled = !info.schnittstellen.length;
@@ -377,6 +521,7 @@ async function trafficVorbereiten() {
 
 async function trafficStarten(aufruf) {
   const antwort = await aufruf();
+  if (!antwort) return;
   $("t-meldung").textContent = antwort.meldung || "";
   if (!antwort.ok) return;
   $("t-stopp").hidden = false;
@@ -390,6 +535,10 @@ $("t-stopp").addEventListener("click", () => api.traffic_abbrechen());
 
 async function trafficAbfragen() {
   const status = await api.traffic_status();
+  if (!status) {
+    trafficTimer = setTimeout(trafficAbfragen, 3000);
+    return;
+  }
   $("t-meldung").textContent = status.fehler ? `Fehler: ${status.fehler}` : `${status.meldung || ""} ${status.pakete ? `(${zahl(status.pakete)} Pakete)` : ""}`;
   if (status.laeuft) {
     trafficTimer = setTimeout(trafficAbfragen, 1000);
@@ -429,6 +578,7 @@ function trafficAnzeigen(t) {
 
 async function initialisieren() {
   const info = await api.start_info();
+  if (!info) return;
   $("version").textContent = `v${info.version}`;
   const e = info.einstellungen;
   themeSetzen(e.theme);
@@ -443,7 +593,9 @@ async function initialisieren() {
   $("admin-status").className = "pille warn";
   $("admin-status").title = "Ohne Administratorrechte sind Betriebssystem-Erkennung und MAC-Adressen eingeschränkt.";
   $("datenordner").textContent = `Speicherort: ${info.datenordner}`;
+  $("nmap-installieren").hidden = !info.winget;
   nmapAnzeigen(info.nmap);
+  zustandGeladen = true;
   await eingabenPruefen();
   await verlaufLaden(info.scans);
   if (info.scans.length) scanOeffnen(info.scans[0].id);
@@ -451,6 +603,6 @@ async function initialisieren() {
 
 themeSetzen("auto");
 window.addEventListener("pywebviewready", () => {
-  api = window.pywebview.api;
+  api = apiMitFehleranzeige(window.pywebview.api);
   initialisieren();
 });

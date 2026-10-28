@@ -21,12 +21,15 @@ dem letzten Scan und exportiert einen eigenständigen HTML-Bericht.
 | CVE | Abgleich der erkannten Software-Versionen mit der NVD (optional, sendet nur die Software-Kennung, keine IPs), 7 Tage Cache |
 | Vergleich | Neue, veränderte und verschwundene Geräte gegenüber dem letzten Scan; frühere nmap-XML-Dateien lassen sich als Vergleichsbasis importieren |
 | Traffic | Optional: PCAP-Datei auswerten oder kurz live mithören (Klartext-Protokolle, Klartext-Logins, ARP-Spoofing-Hinweise, DNS-Fehler, LLMNR/NBT-NS, verdächtige Ports). Zugangsdaten werden nie angezeigt. |
-| Export | Eine einzelne HTML-Datei mit Dark/Light-Mode, Diagrammen, Suche und Filtern. Lädt nichts aus dem Internet. |
+| Export | HTML-Bericht als einzelne Datei (Dark/Light-Mode, Diagramme, Suche, Filter, lädt nichts aus dem Internet), öffnet sich nach dem Speichern direkt im Browser. Dazu eine CSV-Tabelle für Excel. |
+| Bedienung | IP, MAC und Hostname per Klick kopieren, alle angezeigten IPs auf einmal kopieren, Web-Oberflächen gefundener Geräte direkt im Browser öffnen, Strg+F für die Suche |
 
 ## Installation auf dem Admin-PC
 
-1. **nmap installieren** (einmalig): Installer von <https://nmap.org/download> ausführen. Npcap wird dabei
-   mit installiert, bitte den Haken drin lassen.
+1. **nmap installieren** (einmalig): Fehlt nmap, zeigt die App einen Knopf „Mit winget installieren“
+   (startet `winget install Insecure.Nmap` mit dem normalen Installer) und einen Link zur Download-Seite
+   <https://nmap.org/download>. Npcap wird dabei mit installiert, bitte den Haken drin lassen. Die App
+   erkennt nmap danach von selbst, ein Neustart ist nicht nötig.
 2. **NetzwerkScan.exe** aus den GitHub-Releases (oder dem Artefakt des letzten Builds unter „Actions“)
    herunterladen und starten. Die App fragt nach Administratorrechten; diese sind nötig für
    Betriebssystem-Erkennung, MAC-Adressen und das Live-Mithören.
@@ -69,6 +72,7 @@ netzwerkscan/core/
   cve.py                    CVE-Abgleich über die NVD-API
   speicher.py               Scan-Verlauf und Vergleich
   bericht.py                HTML-Bericht (Jinja2)
+  export.py                 CSV-Export (mit Schutz vor Formel-Injection in Excel)
   traffic.py                Passive Traffic-Analyse (scapy)
 ```
 

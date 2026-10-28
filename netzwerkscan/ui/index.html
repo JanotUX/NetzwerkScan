@@ -25,6 +25,16 @@
 
   <div class="layout">
     <aside class="seitenleiste">
+      <section class="karte nmap-karte" id="nmap-karte" hidden>
+        <div class="feld-titel" id="nmap-titel">nmap fehlt</div>
+        <p class="feld-hilfe" id="nmap-text"></p>
+        <div class="knopf-reihe">
+          <button class="zweit-knopf" id="nmap-installieren" type="button">Mit winget installieren</button>
+          <a class="zweit-knopf" href="https://nmap.org/download" target="_blank" rel="noopener noreferrer">Download-Seite</a>
+          <button class="zweit-knopf" id="nmap-pruefen" type="button">Erneut prüfen</button>
+        </div>
+      </section>
+
       <section class="karte">
         <label for="ziele" class="feld-titel">Scan-Ziele</label>
         <p class="feld-hilfe">Teilnetze, einzelne IPs oder Bereiche, getrennt durch Komma oder neue Zeile. Mit # beginnen Kommentare.</p>
@@ -83,7 +93,9 @@
             <option value="mittel">Mittel</option><option value="niedrig">Niedrig</option><option value="info">Info</option>
           </select>
           <select id="f-rolle" aria-label="Nach Gerätetyp filtern"><option value="">Alle Gerätetypen</option></select>
-          <button class="zweit-knopf" id="export-knopf" disabled title="Verfügbar nach dem ersten Scan">HTML exportieren</button>
+          <button class="zweit-knopf" id="ips-kopieren" disabled title="IP-Adressen der angezeigten Geräte kopieren">IPs kopieren</button>
+          <button class="zweit-knopf" id="csv-knopf" disabled title="Geräteliste als Tabelle für Excel">CSV</button>
+          <button class="zweit-knopf" id="export-knopf" disabled title="Verfügbar nach dem ersten Scan">HTML-Bericht</button>
         </div>
       </div>
 
@@ -127,6 +139,8 @@
       </section>
     </main>
   </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="app.js"></script>
 </body>

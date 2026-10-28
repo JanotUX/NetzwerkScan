@@ -9,14 +9,17 @@ Python-Funktionen zur Verfügung (Aufruf in JavaScript über window.pywebview.ap
 
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
 import threading
+import webbrowser
 from pathlib import Path
 
 import webview
 
 from netzwerkscan import __version__
-from netzwerkscan.core import bericht, einstellungen, nmap_finder, subnets, traffic
+from netzwerkscan.core import bericht, einstellungen, export, nmap_finder, subnets, traffic
 from netzwerkscan.core.cve import CveAbfrage
 from netzwerkscan.core.modell import ScanErgebnis
 from netzwerkscan.core.scanner import PROFILE, Scanner, ist_admin
@@ -27,6 +30,28 @@ def ressourcen_pfad(relativ: str) -> Path:
     """Pfad zu mitgelieferten Dateien, funktioniert auch in der gepackten .exe (PyInstaller)."""
     basis = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
     return basis / "netzwerkscan" / relativ
+
+
+# Dateifilter für die Dialoge. pywebview erlaubt in der Beschreibung nur Buchstaben, Ziffern und
+# Leerzeichen (kein Bindestrich!), sonst bricht der Dialog mit einem Fehler ab.
+FILTER_HTML = "HTML Bericht (*.html)"
+FILTER_CSV = "CSV Tabelle (*.csv)"
+FILTER_XML = "nmap XML (*.xml)"
+FILTER_PCAP = "Mitschnitte (*.pcap;*.pcapng;*.cap)"
+FILTER_ALLE = "Alle Dateien (*.*)"
+
+
+def datei_anzeigen(pfad: Path) -> None:
+    """
+    Öffnet eine erzeugte Datei mit dem Standardprogramm.
+    Unter Windows über explorer.exe: Die App läuft als Admin, der Browser soll aber mit normalen
+    Rechten starten. Explorer übergibt den Aufruf an die bereits laufende Benutzer-Instanz.
+    """
+    if sys.platform == "win32":
+        windir = os.environ.get("SystemRoot", r"C:\Windows")
+        subprocess.Popen([os.path.join(windir, "explorer.exe"), str(pfad)])
+    else:
+        webbrowser.open(pfad.as_uri())
 
 
 def _dialog(name: str):
@@ -64,6 +89,7 @@ class Api:
             "profile": {k: v["name"] for k, v in PROFILE.items()},
             "scans": self._speicher.liste(),
             "datenordner": str(self._datenordner),
+            "winget": nmap_finder.winget_suchen() is not None,
         }
 
     def ziele_pruefen(self, ziele: str, ausnahmen: str) -> dict:
@@ -138,7 +164,7 @@ class Api:
     def xml_importieren(self) -> dict:
         """Importiert einen früheren nmap-Scan (XML) als Vergleichsbasis."""
         auswahl = self._fenster.create_file_dialog(
-            _dialog("OPEN"), file_types=("nmap-XML (*.xml)", "Alle Dateien (*.*)")
+            _dialog("OPEN"), file_types=(FILTER_XML, FILTER_ALLE)
         )
         if not auswahl:
             return {"ok": False, "meldung": ""}
@@ -149,19 +175,50 @@ class Api:
         return {"ok": True, "meldung": f"{len(ergebnis.hosts)} Geräte importiert.", "scans": self._speicher.liste(),
                 "id": ergebnis.id}
 
-    def html_exportieren(self, scan_id: str, mit_traffic: bool = False) -> dict:
-        ergebnis = self._speicher.laden(scan_id)
+    def _speicherort_waehlen(self, vorschlag: str, dateifilter: str, endung: str) -> Path | None:
+        """Speichern-Dialog; ergänzt die Dateiendung, falls sie fehlt."""
         ziel = self._fenster.create_file_dialog(
-            _dialog("SAVE"), save_filename=f"Netzwerk-Audit_{scan_id}.html", file_types=("HTML-Datei (*.html)",)
+            _dialog("SAVE"), directory=str(Path.home() / "Documents"), save_filename=vorschlag,
+            file_types=(dateifilter,),
         )
         if not ziel:
-            return {"ok": False, "meldung": ""}
+            return None
         pfad = Path(ziel if isinstance(ziel, str) else ziel[0])
-        if pfad.suffix.lower() != ".html":
-            pfad = pfad.with_suffix(".html")
+        return pfad if pfad.suffix.lower() == endung else pfad.with_name(pfad.name + endung)
+
+    def html_exportieren(self, scan_id: str, mit_traffic: bool = False) -> dict:
+        ergebnis = self._speicher.laden(scan_id)
+        pfad = self._speicherort_waehlen(f"Netzwerk-Audit_{scan_id}.html", FILTER_HTML, ".html")
+        if not pfad:
+            return {"ok": False, "meldung": ""}
         html = bericht.html_erzeugen(ergebnis, self._traffic_ergebnis if mit_traffic else None)
         pfad.write_text(html, encoding="utf-8")
-        return {"ok": True, "meldung": f"Bericht gespeichert: {pfad}"}
+        datei_anzeigen(pfad)
+        return {"ok": True, "meldung": f"Bericht gespeichert und geöffnet: {pfad}"}
+
+    def csv_exportieren(self, scan_id: str) -> dict:
+        """Geräteliste als CSV (Semikolon, UTF-8 mit BOM), öffnet sich direkt in Excel."""
+        ergebnis = self._speicher.laden(scan_id)
+        pfad = self._speicherort_waehlen(f"Netzwerk-Audit_{scan_id}.csv", FILTER_CSV, ".csv")
+        if not pfad:
+            return {"ok": False, "meldung": ""}
+        pfad.write_text(export.csv_erzeugen(ergebnis), encoding="utf-8-sig", newline="")
+        return {"ok": True, "meldung": f"Tabelle gespeichert: {pfad}"}
+
+    # ---------- nmap ----------
+
+    def nmap_pruefen(self) -> dict:
+        """Erneute Prüfung, z. B. nachdem nmap während die App läuft installiert wurde."""
+        return nmap_finder.nmap_status().als_dict()
+
+    def nmap_installieren(self) -> dict:
+        """Startet die nmap-Installation über winget in einem eigenen Fenster."""
+        try:
+            nmap_finder.nmap_installieren()
+        except (OSError, RuntimeError) as fehler:
+            return {"ok": False, "meldung": str(fehler)}
+        return {"ok": True, "meldung": "Die nmap-Installation läuft in einem eigenen Fenster. Bitte dort Npcap "
+                                       "mit installieren. Die App erkennt nmap danach automatisch."}
 
     # ---------- Traffic-Analyse ----------
 
@@ -177,7 +234,7 @@ class Api:
 
     def traffic_pcap(self) -> dict:
         auswahl = self._fenster.create_file_dialog(
-            _dialog("OPEN"), file_types=("Mitschnitte (*.pcap;*.pcapng;*.cap)", "Alle Dateien (*.*)")
+            _dialog("OPEN"), file_types=(FILTER_PCAP, FILTER_ALLE)
         )
         if not auswahl:
             return {"ok": False, "meldung": ""}
@@ -226,6 +283,7 @@ def main() -> None:
         width=1320,
         height=860,
         min_size=(980, 620),
+        text_select=True,  # Texte wie IP-Adressen markieren und mit Strg+C kopieren
     )
     webview.start()
 

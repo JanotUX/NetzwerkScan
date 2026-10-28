@@ -225,3 +225,28 @@ tr.aktiv td { background: var(--flaeche-2); }
 #t-ergebnis { display: flex; flex-direction: column; gap: 10px; }
 
 [hidden] { display: none !important; }
+
+/* ---------- nmap-Hinweis, Kopieren, Öffnen ---------- */
+.nmap-karte { border-color: var(--warn); }
+.nmap-karte .feld-titel { color: var(--warn); }
+.knopf-reihe { display: flex; flex-wrap: wrap; gap: 6px; }
+a.zweit-knopf { text-decoration: none; display: inline-block; }
+.kopieren {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; margin-left: 4px; padding: 0;
+  border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--text-2); cursor: pointer;
+  vertical-align: middle;
+}
+.kopieren svg { width: 13px; height: 13px; }
+.kopieren:hover { border-color: var(--rand); color: var(--text); background: var(--flaeche-2); }
+.kopieren.ok { color: var(--ok); }
+.ip-zeile { display: flex; align-items: center; }
+.oeffnen { font-size: 12px; white-space: nowrap; }
+.host-innen, .tabelle td, .fund { user-select: text; }
+
+.toast {
+  position: fixed; right: 20px; bottom: 20px; max-width: 460px; z-index: 10;
+  padding: 10px 14px; border-radius: var(--radius); font-size: 13px;
+  background: var(--text); color: var(--bg); box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
+  user-select: text;
+}
+.toast.fehler { background: var(--kritisch); color: #fff; }
