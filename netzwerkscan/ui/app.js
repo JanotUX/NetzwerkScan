@@ -607,8 +607,21 @@ function trafficAnzeigen(t) {
 
 // ---------- Start ----------
 
+// Kommt vom Programm keine Antwort, soll das sichtbar sein statt einer scheinbar eingefrorenen Oberfläche.
+const KEINE_ANTWORT = "Die Oberfläche bekommt keine Antwort vom Programm. Bitte NetzwerkScan neu starten. " +
+  "Bleibt es so, bitte die Datei netzwerkscan.log aus %APPDATA%\\NetzwerkScan schicken.";
+let startWaechter = setTimeout(() => meldung(KEINE_ANTWORT, true), 15000);
+
+// Unerwartete Fehler im Skript ebenfalls anzeigen.
+window.addEventListener("error", (ereignis) => meldung(`Fehler in der Oberfläche: ${ereignis.message}`, true));
+window.addEventListener("unhandledrejection", (ereignis) =>
+  meldung(`Fehler in der Oberfläche: ${ereignis.reason?.message || ereignis.reason}`, true));
+
 async function initialisieren() {
+  clearTimeout(startWaechter);
+  startWaechter = setTimeout(() => meldung(KEINE_ANTWORT, true), 15000);
   const info = await api.start_info();
+  clearTimeout(startWaechter);
   if (!info) return;
   $("version").textContent = `v${info.version}`;
   const e = info.einstellungen;

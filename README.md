@@ -40,7 +40,8 @@ Die Oberfläche nutzt Microsoft Edge WebView2, das auf Windows 10/11 bereits vor
 Hinweise:
 - Die .exe ist nicht signiert. Windows SmartScreen zeigt beim ersten Start eine Warnung
   („Weitere Informationen“ → „Trotzdem ausführen“). Die SHA-256-Prüfsumme liegt jedem Build bei.
-- Einstellungen, Scan-Verlauf und CVE-Cache liegen unter `%APPDATA%\NetzwerkScan`.
+- Einstellungen, Scan-Verlauf, CVE-Cache und das Fehlerprotokoll `netzwerkscan.log` liegen unter
+  `%APPDATA%\NetzwerkScan`.
 - MAC-Adressen und Hersteller sieht nmap nur im eigenen Netzsegment. In gerouteten Teilnetzen liefert
   sie die erweiterte Geräte-Erkennung über NetBIOS, sofern das Gerät antwortet (meist Windows).
 - Die erweiterte Geräte-Erkennung (Schalter in den Scan-Optionen, standardmäßig an) braucht

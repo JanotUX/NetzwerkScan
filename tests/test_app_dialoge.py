@@ -74,3 +74,34 @@ def test_xml_import_dialog(tmp_path, monkeypatch):
     api, _ = _api(tmp_path, monkeypatch, (str(Path(__file__).parent / "daten" / "windows.xml"),))
     antwort = api.xml_importieren()
     assert antwort["ok"], antwort
+
+
+def test_csp_erlaubt_pywebview_rueckkanal():
+    # pywebview gibt Rückgaben der Python-Seite per eval() an die Seite zurück. Fehlt 'unsafe-eval',
+    # bleiben alle Aufrufe unbeantwortet und die Oberfläche hängt beim Start (v0.3.0).
+    import re
+    from pathlib import Path
+
+    html = (Path(app.__file__).parent / "ui" / "index.html").read_text(encoding="utf-8")
+    csp = re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', html).group(1)
+    script_src = next(d for d in csp.split(";") if d.strip().startswith("script-src"))
+    assert "'unsafe-eval'" in script_src
+    assert "'unsafe-inline'" not in script_src  # eingeschleuste <script>-Blöcke bleiben verboten
+
+
+def test_protokoll_wird_geschrieben(tmp_path):
+    import logging
+
+    vorher = list(logging.getLogger().handlers)
+    try:
+        app.protokoll_einrichten(tmp_path)
+        logging.getLogger("pywebview").error("Testfehler")
+        for h in logging.getLogger().handlers:
+            h.flush()
+        inhalt = (tmp_path / "netzwerkscan.log").read_text(encoding="utf-8")
+        assert "startet" in inhalt and "Testfehler" in inhalt
+    finally:
+        for h in logging.getLogger().handlers:
+            if h not in vorher:
+                logging.getLogger().removeHandler(h)
+                h.close()
