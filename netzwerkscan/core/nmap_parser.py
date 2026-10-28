@@ -23,6 +23,7 @@ def _host_lesen(knoten) -> Host | None:
         return None
 
     host = Host(ip="")
+    host.ttl = _ttl(status)
     for adresse in knoten.findall("address"):
         art = adresse.get("addrtype")
         if art == "ipv4":
@@ -38,8 +39,14 @@ def _host_lesen(knoten) -> Host | None:
 
     for p in knoten.findall("ports/port"):
         zustand = p.find("state")
-        if zustand is None or zustand.get("state") != "open":
+        skripte = {s.get("id", ""): s.get("output", "") for s in p.findall("script")}
+        # Bei UDP heißt "open|filtered" nur "keine Antwort". Hat ein Skript aber Daten geliefert,
+        # hat das Gerät geantwortet und der Port ist tatsächlich offen.
+        if zustand is None or not (
+            zustand.get("state") == "open" or (zustand.get("state") == "open|filtered" and skripte)
+        ):
             continue
+        host.ttl = max(host.ttl, _ttl(zustand))
         port = Port(port=int(p.get("portid", "0")), protokoll=p.get("protocol", "tcp"), zustand="open")
         dienst = p.find("service")
         if dienst is not None:
@@ -52,22 +59,38 @@ def _host_lesen(knoten) -> Host | None:
             # Betriebssystem-Hinweis aus der Dienst-Erkennung, falls -O nichts liefert
             if dienst.get("ostype") and not host.os:
                 host.os = dienst.get("ostype", "")
-        for skript in p.findall("script"):
-            port.skripte[skript.get("id", "")] = skript.get("output", "")
+        port.skripte = skripte
         host.ports.append(port)
 
     beste = None
     for treffer in knoten.findall("os/osmatch"):
         genauigkeit = int(treffer.get("accuracy", "0"))
-        if beste is None or genauigkeit > beste[1]:
-            beste = (treffer.get("name", ""), genauigkeit)
-    if beste:
-        host.os, host.os_genauigkeit = beste
+        if beste is None or genauigkeit > int(beste.get("accuracy", "0")):
+            beste = treffer
+    if beste is not None:
+        host.os, host.os_genauigkeit = beste.get("name", ""), int(beste.get("accuracy", "0"))
+        klasse = beste.find("osclass")
+        if klasse is not None:
+            host.os_klasse = {
+                schluessel: klasse.get(attribut, "")
+                for schluessel, attribut in (("typ", "type"), ("hersteller", "vendor"), ("familie", "osfamily"),
+                                             ("generation", "osgen"))
+                if klasse.get(attribut)
+            }
+    host.os_nmap = host.os
 
     for skript in knoten.findall("hostscript/script"):
         host.host_skripte[skript.get("id", "")] = skript.get("output", "")
 
     return host
+
+
+def _ttl(knoten) -> int:
+    """TTL der Antwort (reason_ttl), die nmap bei Status und Ports mitschreibt."""
+    try:
+        return int(knoten.get("reason_ttl", "0")) if knoten is not None else 0
+    except ValueError:
+        return 0
 
 
 def xml_lesen(inhalt: str | bytes) -> tuple[list[Host], dict]:

@@ -16,6 +16,7 @@ from netzwerkscan.core.modell import ScanErgebnis
 SPALTEN = [
     "IP-Adresse", "Hostname", "MAC-Adresse", "Hersteller", "Rolle", "Betriebssystem", "Risiko",
     "Offene Ports", "Software", "Befunde", "CVEs", "Vergleich", "Änderungen",
+    "Quelle Betriebssystem", "Computername", "Modell", "Geräteinfos",
 ]
 
 _FORMEL_ZEICHEN = ("=", "+", "-", "@", "\t", "\r", "\n")
@@ -46,5 +47,9 @@ def csv_erzeugen(scan: ScanErgebnis) -> str:
             ", ".join(c.id for c in h.cves),
             {"neu": "neu", "veraendert": "verändert"}.get(h.status_vergleich, ""),
             " | ".join(h.aenderungen),
+            h.os_quelle,
+            h.details.get("Computername") or h.details.get("NetBIOS-Name", ""),
+            h.details.get("Modell (UPnP)") or h.details.get("Modell (mDNS)", ""),
+            " | ".join(f"{name}: {wert}" for name, wert in h.details.items()),
         )])
     return puffer.getvalue()

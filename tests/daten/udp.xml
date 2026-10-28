@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<nmaprun scanner="nmap" args="nmap -sU -Pn -p 137,161,1900,5353" start="1761600000" version="7.95">
+<host><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="10.0.0.20" addrtype="ipv4"/>
+<ports>
+<port protocol="udp" portid="137"><state state="open" reason="udp-response" reason_ttl="128"/><service name="netbios-ns"/></port>
+<port protocol="udp" portid="161"><state state="closed" reason="port-unreach" reason_ttl="128"/><service name="snmp"/></port>
+</ports>
+<hostscript><script id="nbstat" output="NetBIOS name: ALTSERVER, NetBIOS user: &lt;unknown&gt;, NetBIOS MAC: 00:15:5d:01:02:03 (Microsoft)"/></hostscript>
+</host>
+<host><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="10.0.0.30" addrtype="ipv4"/>
+<ports>
+<port protocol="udp" portid="161"><state state="open" reason="udp-response" reason_ttl="64"/><service name="snmp"/>
+<script id="snmp-sysdescr" output="Linux plc-30 4.19.0 #1 SMP armv7l&#xa;  System uptime: 1 day, 0:00:00.00 (8640000 timeticks)"/></port>
+</ports>
+</host>
+</nmaprun>

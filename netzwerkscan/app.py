@@ -117,14 +117,16 @@ class Api:
             return {"ok": False, "meldung": "Unbekanntes Scan-Profil."}
         schonend = bool(optionen.get("schonend", True))
         mit_cve = bool(optionen.get("cve", True))
+        erweitert = bool(optionen.get("erweitert", True))
         einstellungen.speichern({"ziele": ziele, "ausnahmen": ausnahmen, "profil": profil,
-                                 "schonend": schonend, "cve": mit_cve})
+                                 "schonend": schonend, "cve": mit_cve, "erweitert": erweitert})
 
         if self._scanner and self._scanner.laeuft:
             return {"ok": False, "meldung": "Es läuft bereits ein Scan."}
         self._scanner = Scanner(status.pfad, self._datenordner)
         self._scanner.starten(ziel_liste, ausnahme_liste, profil, schonend,
-                             nachbearbeitung=lambda erg, fortschritt: self._nachbearbeiten(erg, fortschritt, mit_cve))
+                             nachbearbeitung=lambda erg, fortschritt: self._nachbearbeiten(erg, fortschritt, mit_cve),
+                             erweitert=erweitert)
         return {"ok": True, "meldung": "Scan läuft …"}
 
     def _nachbearbeiten(self, ergebnis: ScanErgebnis, fortschritt, mit_cve: bool) -> None:

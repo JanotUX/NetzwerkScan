@@ -14,10 +14,11 @@ dem letzten Scan und exportiert einen eigenständigen HTML-Bericht.
 | Bereich | Inhalt |
 |---|---|
 | Eingabe | Beliebige Teilnetze (`10.0.0.0/21`), einzelne IPs und Bereiche (`10.0.1.10-10.0.1.80`), Ausnahmenliste, Live-Prüfung der Eingabe |
-| Scan | 1. Geräte-Erkennung (`nmap -sn`), 2. Dienst-Scan in Paketen à 32 Geräten (`-sV`, OS-Erkennung, sichere NSE-Skripte), Ergebnisse erscheinen live |
+| Scan | 1. Geräte-Erkennung (`nmap -sn`), 2. Dienst-Scan in Paketen à 32 Geräten (`-sV`, OS-Erkennung, sichere NSE-Skripte), 3. optional kurzer UDP-Scan (NetBIOS, SNMP, UPnP, mDNS). Ergebnisse erscheinen live |
+| Geräteinfos | Genaue Windows-Version aus der Build-Nummer (z. B. „Windows 11 24H2“), Computername und Domäne, Linux-Distribution aus dem SSH-Banner (z. B. „Ubuntu 22.04“), macOS-Version, Modell und Firmware von Druckern, Switches, NAS, TVs (SNMP, UPnP, mDNS), angemeldeter Benutzer und MAC-Adresse per NetBIOS (auch über Router hinweg), Gerätetyp laut nmap, TTL-Schätzung. Bei jeder Angabe steht, woher sie stammt. |
 | Schonend | Timing `-T3`, max. 2 Wiederholungen, Host-Timeout, optional max. 100 Pakete/s |
 | Profile | Schnell (Top 100 Ports), Standard (ca. 1.100 wichtige Ports inkl. Drucker, Datenbanken, OT), Gründlich (alle Ports) |
-| Bewertung | Rolle je Gerät (Domain Controller, Windows-Server, Drucker, OT …) und Befunde mit To-do-Liste, z. B. SMBv1, fehlende SMB-Signierung, Telnet/FTP, offenes RDP/VNC, veraltetes PHP/IIS/Apache, Windows ohne Support, abgelaufene Zertifikate, schwache SSH-Verfahren, Drucker-Ports, Modbus/S7, offene Datenbanken |
+| Bewertung | Rolle je Gerät (Domain Controller, Windows-Server, Drucker, OT …) und Befunde mit To-do-Liste, z. B. SMBv1, fehlende SMB-Signierung, Telnet/FTP, offenes RDP/VNC, veraltetes PHP/IIS/Apache, Windows ohne Support (auch veraltete Windows-11-Versionen), Linux-Distributionen ohne Support, SNMP mit Community „public“, NetBIOS, UPnP, abgelaufene Zertifikate, schwache SSH-Verfahren, Drucker-Ports, Modbus/S7, offene Datenbanken |
 | CVE | Abgleich der erkannten Software-Versionen mit der NVD (optional, sendet nur die Software-Kennung, keine IPs), 7 Tage Cache |
 | Vergleich | Neue, veränderte und verschwundene Geräte gegenüber dem letzten Scan; frühere nmap-XML-Dateien lassen sich als Vergleichsbasis importieren |
 | Traffic | Optional: PCAP-Datei auswerten oder kurz live mithören (Klartext-Protokolle, Klartext-Logins, ARP-Spoofing-Hinweise, DNS-Fehler, LLMNR/NBT-NS, verdächtige Ports). Zugangsdaten werden nie angezeigt. |
@@ -40,8 +41,11 @@ Hinweise:
 - Die .exe ist nicht signiert. Windows SmartScreen zeigt beim ersten Start eine Warnung
   („Weitere Informationen“ → „Trotzdem ausführen“). Die SHA-256-Prüfsumme liegt jedem Build bei.
 - Einstellungen, Scan-Verlauf und CVE-Cache liegen unter `%APPDATA%\NetzwerkScan`.
-- MAC-Adressen und Hersteller sieht nmap nur im eigenen Netzsegment. Für geroutete Teilnetze bleiben
-  diese Felder leer.
+- MAC-Adressen und Hersteller sieht nmap nur im eigenen Netzsegment. In gerouteten Teilnetzen liefert
+  sie die erweiterte Geräte-Erkennung über NetBIOS, sofern das Gerät antwortet (meist Windows).
+- Die erweiterte Geräte-Erkennung (Schalter in den Scan-Optionen, standardmäßig an) braucht
+  Administratorrechte und verlängert den Scan pro 32 Geräte um etwa 10–60 Sekunden. SNMP wird nur mit
+  der Standard-Community „public“ abgefragt; antwortet ein Gerät darauf, erscheint das als Befund.
 
 ## Entwicklung
 
@@ -68,6 +72,7 @@ netzwerkscan/core/
   nmap_finder.py            Sucht nmap/Npcap
   scanner.py                Scan-Ablauf im Hintergrund
   nmap_parser.py            Liest nmap-XML (defusedxml)
+  geraeteinfo.py            Genauere Geräte- und OS-Infos (Windows-Build, Distribution, SNMP, UPnP, mDNS, NetBIOS)
   regeln.py                 Rollen-Erkennung und Hardening-Regeln
   cve.py                    CVE-Abgleich über die NVD-API
   speicher.py               Scan-Verlauf und Vergleich

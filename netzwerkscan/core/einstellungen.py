@@ -16,6 +16,7 @@ STANDARD = {
     "profil": "standard",
     "schonend": True,
     "cve": True,
+    "erweitert": True,  # zusätzlicher UDP-Scan (NetBIOS, SNMP, UPnP, mDNS) und OS-Schätzung
     "nvd_schluessel": "",  # optionaler, kostenloser NVD-API-Schlüssel (beschleunigt den CVE-Abgleich)
 }
 

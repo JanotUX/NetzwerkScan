@@ -18,7 +18,8 @@ from datetime import datetime
 from jinja2 import Environment, select_autoescape
 
 from netzwerkscan import __version__
-from netzwerkscan.core.modell import SCHWEREGRADE, ScanErgebnis, schwere_rang
+from netzwerkscan.core import geraeteinfo
+from netzwerkscan.core.modell import SCHWEREGRADE, Host, ScanErgebnis, schwere_rang
 
 FARBEN = {"kritisch": "#dc2626", "hoch": "#ea580c", "mittel": "#d97706", "niedrig": "#2563eb", "info": "#64748b"}
 NAMEN = {"kritisch": "Kritisch", "hoch": "Hoch", "mittel": "Mittel", "niedrig": "Niedrig", "info": "Info"}
@@ -91,6 +92,8 @@ table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--rand);vertical-align:top}
 th{color:var(--text2);font-weight:600;font-size:12px}
 .mono{font-family:Consolas,ui-monospace,monospace;font-size:12px}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0;font-size:13px}
+.kv dt{color:var(--text2)}.kv dd{margin:0;overflow-wrap:anywhere}
 .fund{border:1px solid var(--rand);border-left:4px solid var(--bf);border-radius:8px;padding:10px 12px;background:var(--fl2)}
 .fund h4{margin:0 0 4px;font-size:14px}
 .fund p{margin:0 0 6px;color:var(--text2)}
@@ -170,12 +173,17 @@ a{color:var(--akzent)}
     <summary>
       <div><div class="ip">{{ h.ip }}</div><div class="sub">{{ h.hostname or "–" }}</div></div>
       <div class="mitte"><div>{{ h.rolle }}{% if h.status_vergleich %}<span class="tag {{ h.status_vergleich }}">{{ "neu" if h.status_vergleich == "neu" else "verändert" }}</span>{% endif %}</div>
-        <div class="sub">{{ h.os or "Betriebssystem unbekannt" }}{% if h.os_genauigkeit %} ({{ h.os_genauigkeit }} %){% endif %} · {{ h.ports|length }} offene Ports{% if h.cves %} · {{ h.cves|length }} CVEs{% endif %}</div></div>
+        <div class="sub">{{ h.kurz or "Betriebssystem unbekannt" }} · {{ h.ports|length }} offene Ports{% if h.cves %} · {{ h.cves|length }} CVEs{% endif %}</div></div>
       <span class="badge" style="--bf:{{ farben[h.risiko] }}">{{ namen[h.risiko] }}</span>
     </summary>
     <div class="innen">
       <table><tr><th>MAC-Adresse</th><th>Hersteller</th><th>Hostname</th><th>Betriebssystem</th></tr>
-        <tr><td class="mono">{{ h.mac or "–" }}</td><td>{{ h.hersteller or "–" }}</td><td>{{ h.hostname or "–" }}</td><td>{{ h.os or "–" }}</td></tr></table>
+        <tr><td class="mono">{{ h.mac or "–" }}</td><td>{{ h.hersteller or "–" }}</td><td>{{ h.hostname or "–" }}</td><td>{{ h.os_anzeige or "–" }}</td></tr></table>
+      {% if h.details %}
+      <div><h2>Geräteinfos</h2>
+        <dl class="kv">{% for name, wert in h.details.items() %}<dt>{{ name }}</dt><dd>{{ wert }}</dd>{% endfor %}</dl>
+      </div>
+      {% endif %}
       {% if h.aenderungen %}<div class="hinweis"><strong>Änderungen seit dem letzten Scan:</strong> {{ h.aenderungen|join(" · ") }}</div>{% endif %}
       {% if h.ports %}
       <table><tr><th>Port</th><th>Dienst</th><th>Software / Version</th><th>Details</th></tr>
@@ -284,12 +292,23 @@ def _datum(iso: str) -> str:
         return iso
 
 
+def os_anzeige(h: Host) -> str:
+    """Betriebssystem mit Herkunft, z. B. "Windows 11 24H2 (Build 26100) · laut RDP" oder "Linux 5.4 (96 %)"."""
+    if not h.os:
+        return ""
+    if h.os_quelle and h.os_quelle != "nmap":
+        return f"{h.os} · laut {h.os_quelle}"
+    return f"{h.os} ({h.os_genauigkeit} %)" if h.os_genauigkeit else h.os
+
+
 def html_erzeugen(scan: ScanErgebnis, traffic: dict | None = None) -> str:
     """Rendert den kompletten Bericht und gibt ihn als HTML-Text zurück."""
     hosts = sorted(scan.hosts, key=lambda h: (-schwere_rang(h.risiko), tuple(int(t) for t in h.ip.split("."))))
     host_daten = []
     for h in hosts:
         daten = h.als_dict()
+        daten["os_anzeige"] = os_anzeige(h)
+        daten["kurz"] = geraeteinfo.kurzbeschreibung(h)
         for f in daten["funde"]:
             f["rang"] = schwere_rang(f["schwere"])
         host_daten.append(daten)

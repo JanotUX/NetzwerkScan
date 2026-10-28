@@ -222,6 +222,7 @@ function optionenLesen() {
     profil: $("profil").value,
     schonend: $("schonend").checked,
     cve: $("cve").checked,
+    erweitert: $("erweitert").checked,
   };
 }
 
@@ -236,7 +237,7 @@ function beiEingabe() {
 }
 
 for (const id of ["ziele", "ausnahmen", "nvd-schluessel"]) $(id).addEventListener("input", beiEingabe);
-for (const id of ["profil", "schonend", "cve"]) $(id).addEventListener("change", beiEingabe);
+for (const id of ["profil", "schonend", "cve", "erweitert"]) $(id).addEventListener("change", beiEingabe);
 
 let toastTimer = null;
 
@@ -321,11 +322,41 @@ function kennzahlen(hosts, verschwunden) {
   }
 }
 
+// Betriebssystem mit Herkunft: "Windows 11 24H2 (Build 26100) · laut RDP" bzw. "Linux 5.x (96 %)"
+function osText(h) {
+  if (!h.os) return "";
+  if (h.os_quelle && h.os_quelle !== "nmap") return `${h.os} · laut ${h.os_quelle}`;
+  return h.os_genauigkeit ? `${h.os} (${h.os_genauigkeit} %)` : h.os;
+}
+
+// Übersichtszeile: Modell, wenn das Betriebssystem nur geschätzt ist (wie geraeteinfo.kurzbeschreibung)
+function kurzbeschreibung(h) {
+  const modell = h.details?.["Modell (UPnP)"] || h.details?.["Modell (mDNS)"];
+  if (modell && (!h.os || ["SNMP", "TTL"].includes(h.os_quelle))) return modell;
+  return h.os;
+}
+
+// Werte, die man typischerweise weiterverwendet (suchen, ins AD/DNS kopieren), bekommen einen Kopierknopf.
+const DETAILS_KOPIERBAR = new Set(["Computername", "NetBIOS-Name", "Domäne", "Angemeldeter Benutzer", "Modell (UPnP)",
+  "Modell (mDNS)", "SNMP-Systembeschreibung", "Name im TLS-Zertifikat", "Windows-Version", "Linux-Distribution"]);
+
+function geraeteinfos(details) {
+  const eintraege = Object.entries(details || {});
+  if (!eintraege.length) return null;
+  return el("div", {}, el("h3", { text: "Geräteinfos" }),
+    el("dl", { class: "kv" }, eintraege.flatMap(([name, wert]) => [
+      el("dt", { text: name }),
+      el("dd", {}, DETAILS_KOPIERBAR.has(name) ? mitKopieren(wert, `${name} kopieren`) : wert),
+    ])));
+}
+
 function hostKarte(h) {
   const innen = el("div", { class: "host-innen" });
   innen.append(tabelle(["IP-Adresse", "MAC-Adresse", "Hersteller", "Hostname", "Betriebssystem"],
     [[mitKopieren(h.ip, "IP kopieren"), mitKopieren(h.mac, "MAC kopieren"), h.hersteller || "–", mitKopieren(h.hostname, "Hostname kopieren"),
-      h.os ? `${h.os}${h.os_genauigkeit ? ` (${h.os_genauigkeit} %)` : ""}` : "–"]]));
+      osText(h) || "–"]]));
+  const infos = geraeteinfos(h.details);
+  if (infos) innen.append(infos);
   if (h.aenderungen?.length) innen.append(el("div", { class: "hinweis-box", text: "Änderungen seit dem letzten Scan: " + h.aenderungen.join(" · ") }));
   if (h.ports.length) {
     innen.append(tabelle(["Port", "Dienst", "Software / Version", "Details", ""], h.ports.map((p) => [
@@ -333,7 +364,7 @@ function hostKarte(h) {
       webLink(h.ip, p) || "",
     ])));
   } else {
-    innen.append(el("div", { class: "sub", text: "Keine offenen TCP-Ports gefunden." }));
+    innen.append(el("div", { class: "sub", text: "Keine offenen Ports gefunden." }));
   }
   if (h.funde.length) {
     const funde = [...h.funde].sort((a, b) => SCHWERE_RANG[b.schwere] - SCHWERE_RANG[a.schwere]);
@@ -361,13 +392,13 @@ function hostKarte(h) {
       el("div", {}, el("div", { class: "ip-zeile" }, el("span", { class: "ip", text: h.ip }), kopierKnopf(h.ip, "IP kopieren")),
         el("div", { class: "sub", text: h.hostname || "–" })),
       el("div", {}, el("div", {}, h.rolle || "Unbekannt", vergleich),
-        el("div", { class: "sub", text: `${h.os || "Betriebssystem unbekannt"} · ${h.ports.length} offene Ports${h.cves.length ? ` · ${h.cves.length} CVEs` : ""}${h.hersteller ? ` · ${h.hersteller}` : ""}` })),
+        el("div", { class: "sub", text: `${kurzbeschreibung(h) || "Betriebssystem unbekannt"} · ${h.ports.length} offene Ports${h.cves.length ? ` · ${h.cves.length} CVEs` : ""}${h.hersteller ? ` · ${h.hersteller}` : ""}` })),
       badge(h.risiko),
     ),
     innen,
   );
   // Suchtext einmal vorberechnen (für die schnelle Filterung)
-  karte.dataset.suche = [h.ip, h.hostname, h.mac, h.hersteller, h.os, h.rolle,
+  karte.dataset.suche = [h.ip, h.hostname, h.mac, h.hersteller, h.os, h.rolle, ...Object.values(h.details || {}),
     ...h.ports.map((p) => `${p.port} ${p.dienst} ${p.produkt} ${p.version}`), ...h.cves.map((c) => c.id),
     ...h.funde.map((f) => f.titel)].join(" ").toLowerCase();
   karte.dataset.risiko = h.risiko;
@@ -588,10 +619,11 @@ async function initialisieren() {
   $("profil").value = e.profil;
   $("schonend").checked = e.schonend;
   $("cve").checked = e.cve;
+  $("erweitert").checked = e.erweitert;
   $("nvd-schluessel").value = e.nvd_schluessel;
   $("admin-status").hidden = info.admin;
   $("admin-status").className = "pille warn";
-  $("admin-status").title = "Ohne Administratorrechte sind Betriebssystem-Erkennung und MAC-Adressen eingeschränkt.";
+  $("admin-status").title = "Ohne Administratorrechte sind Betriebssystem-Erkennung, UDP-Geräteinfos (SNMP, UPnP, mDNS) und MAC-Adressen eingeschränkt.";
   $("datenordner").textContent = `Speicherort: ${info.datenordner}`;
   $("nmap-installieren").hidden = !info.winget;
   nmapAnzeigen(info.nmap);

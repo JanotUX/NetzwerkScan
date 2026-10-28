@@ -103,6 +103,12 @@ def vergleichen(aktuell: ScanErgebnis, vorher: ScanErgebnis) -> None:
     aktuell.vergleich_mit = vorher.id
     # Port-Änderungen nur melden, wenn der alte Scan überhaupt Ports enthielt (kein reiner Ping-Scan).
     vorher_mit_ports = any(h.ports for h in vorher.hosts)
+    # UDP-Ports nur vergleichen, wenn beide Scans die erweiterte Geräte-Erkennung hatten.
+    mit_udp = all(any(p.protokoll == "udp" for h in scan.hosts for p in h.ports) for scan in (vorher, aktuell))
+
+    def port_namen(h) -> set[str]:
+        return {str(p.port) if p.protokoll == "tcp" else f"{p.port}/{p.protokoll}"
+                for p in h.ports if p.protokoll == "tcp" or mit_udp}
     if vorher_mit_ports and vorher.profil != aktuell.profil:
         aktuell.hinweise.append(
             f"Der Vergleichsscan nutzte ein anderes Profil ({vorher.profil}). Geänderte Ports können daher "
@@ -121,16 +127,17 @@ def vergleichen(aktuell: ScanErgebnis, vorher: ScanErgebnis) -> None:
             aenderungen.append(f"IP-Adresse geändert: {vorheriger.ip} → {host.ip}")
         if vorheriger.mac and host.mac and vorheriger.mac.lower() != host.mac.lower():
             aenderungen.append(f"Andere MAC-Adresse unter dieser IP: {vorheriger.mac} → {host.mac}")
-        alte_ports = {p.port for p in vorheriger.ports}
-        neue_ports = {p.port for p in host.ports}
+        alte_ports = port_namen(vorheriger)
+        neue_ports = port_namen(host)
+        sortierung = lambda name: (int(name.split("/")[0]), name)  # noqa: E731
         if vorher_mit_ports:
-            if neu := sorted(neue_ports - alte_ports):
-                aenderungen.append("Neu geöffnete Ports: " + ", ".join(map(str, neu)))
-            if weg := sorted(alte_ports - neue_ports):
-                aenderungen.append("Geschlossene Ports: " + ", ".join(map(str, weg)))
-        alte_versionen = {p.port: p.software for p in vorheriger.ports if p.software}
+            if neu := sorted(neue_ports - alte_ports, key=sortierung):
+                aenderungen.append("Neu geöffnete Ports: " + ", ".join(neu))
+            if weg := sorted(alte_ports - neue_ports, key=sortierung):
+                aenderungen.append("Geschlossene Ports: " + ", ".join(weg))
+        alte_versionen = {p.port: p.software for p in vorheriger.ports if p.software and p.protokoll == "tcp"}
         for p in host.ports:
-            if p.port in alte_versionen and p.software and alte_versionen[p.port] != p.software:
+            if p.protokoll == "tcp" and p.port in alte_versionen and p.software and alte_versionen[p.port] != p.software:
                 aenderungen.append(f"Port {p.port}: {alte_versionen[p.port]} → {p.software}")
         if aenderungen:
             host.status_vergleich = "veraendert"

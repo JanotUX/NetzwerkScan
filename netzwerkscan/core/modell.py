@@ -86,6 +86,11 @@ class Host:
     cves: list[Cve] = field(default_factory=list)
     status_vergleich: str = ""  # "neu", "veraendert" oder "" nach dem Abgleich mit dem letzten Scan
     aenderungen: list[str] = field(default_factory=list)
+    ttl: int = 0  # beobachtete TTL der Antworten (Hinweis auf das Betriebssystem)
+    os_nmap: str = ""  # unveränderte Schätzung von nmap -O bzw. der Dienst-Erkennung
+    os_klasse: dict[str, str] = field(default_factory=dict)  # Gerätetyp, Hersteller, Familie laut nmap
+    os_quelle: str = ""  # woher die Angabe in `os` stammt (z. B. "RDP", "SSH-Banner", "TTL")
+    details: dict[str, str] = field(default_factory=dict)  # weitere Geräteinfos für die Anzeige
 
     @property
     def risiko(self) -> str:

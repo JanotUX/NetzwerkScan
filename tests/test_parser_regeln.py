@@ -19,7 +19,10 @@ def test_parser_liest_hosts_ports_und_skripte():
     win = hosts["10.0.0.20"]
     assert win.mac == "00:15:5D:01:02:03" and win.hersteller == "Microsoft"
     assert win.hostname == "altserver.firma.local"
-    assert win.os == "Microsoft Windows Server 2008 R2 SP1" and win.os_genauigkeit == 98
+    assert win.os_nmap == "Microsoft Windows Server 2008 R2 SP1" and win.os_genauigkeit == 98
+    # Die Build-Nummer aus RDP ist genauer als die nmap-Schätzung
+    assert win.os == "Windows Server 2008 R2 SP1 (Build 7601)" and win.os_quelle == "RDP"
+    assert win.details["Computername"] == "altserver.firma.local"
     assert 139 not in {p.port for p in win.ports}  # geschlossene Ports werden ignoriert
     assert "smb-protocols" in win.host_skripte
 

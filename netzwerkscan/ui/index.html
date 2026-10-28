@@ -54,6 +54,7 @@
         <select id="profil"></select>
         <label class="schalter"><input type="checkbox" id="schonend"> Schonend (max. 100 Pakete/s, für empfindliche Geräte)</label>
         <label class="schalter"><input type="checkbox" id="cve"> CVE-Abgleich über die NVD (sendet nur Software-Versionen)</label>
+        <label class="schalter" title="Zusätzlicher kurzer UDP-Scan (NetBIOS, SNMP, UPnP, mDNS) und genauere Betriebssystem-Schätzung. Liefert Windows-Version, Linux-Distribution, Modell und Firmware von Druckern, Switches, NAS usw. Braucht Administratorrechte."><input type="checkbox" id="erweitert"> Erweiterte Geräte-Erkennung (Modell, Windows-/Linux-Version)</label>
         <details class="erweitert">
           <summary>Erweitert</summary>
           <label for="nvd-schluessel" class="feld-hilfe">NVD-API-Schlüssel (optional, macht den CVE-Abgleich ca. 8× schneller)</label>

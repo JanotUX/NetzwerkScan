@@ -76,3 +76,13 @@ def test_xml_import(tmp_path):
     assert erg.id.endswith("_import")
     assert len(erg.hosts) == 2
     assert sp.liste()[0]["id"] == erg.id
+
+
+def test_udp_ports_nur_vergleichen_wenn_beide_scans_sie_haben():
+    alt = _scan("2026-10-20_090000", [Host(ip="10.0.0.1", ports=[Port(port=22)])])
+    neu = _scan("2026-10-28_090000", [Host(ip="10.0.0.1", ports=[Port(port=22), Port(port=161, protokoll="udp")])])
+    vergleichen(neu, alt)  # alter Scan ohne erweiterte Erkennung -> kein Unterschied
+    assert neu.hosts[0].status_vergleich == ""
+    noch_neuer = _scan("2026-10-29_090000", [Host(ip="10.0.0.1", ports=[Port(port=22), Port(port=1900, protokoll="udp")])])
+    vergleichen(noch_neuer, neu)
+    assert noch_neuer.hosts[0].aenderungen == ["Neu geöffnete Ports: 1900/udp", "Geschlossene Ports: 161/udp"]

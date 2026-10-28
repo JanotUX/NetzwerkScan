@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime
 
+from netzwerkscan.core import geraeteinfo
 from netzwerkscan.core.modell import Fund, Host, Port
 
 # ---------------------------------------------------------------------------
@@ -99,7 +100,7 @@ def _alle_skripte(host: Host) -> str:
 
 def _windows_beschreibung(host: Host) -> str:
     """Sammelt alle Hinweise auf das Betriebssystem (nmap -O, SMB, Dienst-Erkennung)."""
-    return " ".join([host.os, host.host_skripte.get("smb-os-discovery", "")])
+    return " ".join([host.os, host.os_nmap, host.host_skripte.get("smb-os-discovery", "")])
 
 
 def _windows_build(host: Host) -> tuple[str, str] | None:
@@ -130,11 +131,16 @@ def rolle_erkennen(host: Host) -> str:
     if nummern & DRUCKER_PORTS:
         return "Windows-Printserver" if ist_windows else "Drucker / Printserver"
     if ist_windows:
+        if " oder " in host.os:  # Build-Nummer passt zu Client und Server
+            return "Windows-Gerät"
         if "server" in os_text:
             return "Windows-Server"
         if re.search(r"windows (7|8|10|11|xp|vista)", os_text):
             return "Windows-Client"
         return "Windows-Gerät"
+    aus_details = geraeteinfo.rolle_aus_details(host)
+    if aus_details:
+        return aus_details
     if HERSTELLER_NETZWERK.search(host.hersteller) or re.search(r"switch|router|firewall|ios\b", os_text):
         return "Netzwerkgerät"
     if 5060 in nummern or 5061 in nummern:
@@ -145,8 +151,12 @@ def rolle_erkennen(host: Host) -> str:
         return "Datenbankserver"
     if any(_ist_web(p) for p in ports.values()):
         return "Webserver / Web-Oberfläche"
-    if 22 in nummern:
+    if 22 in nummern or host.details.get("Linux-Distribution"):
         return "Linux/Unix-Server"
+    if "macos" in os_text or "mac os" in os_text:
+        return "Mac (macOS)"
+    if re.search(r"android|ios\b|iphone", os_text):
+        return "Smartphone / Tablet"
     return "Unbekannt"
 
 
@@ -422,6 +432,13 @@ def _regel_betriebssystem(host: Host) -> list[Fund]:
         erkannt = f"{WINDOWS_EOL_BUILDS[build[0]]} (Build {build[0]}.{build[1]})"
     elif build and build[0] == "10.0" and build[1] in WINDOWS10_BUILDS:
         erkannt = f"Windows 10 (Build {build[1]}, Support-Ende 14.10.2025)"
+        if build[1] == "19044":
+            erkannt += ", außer Enterprise LTSC 2021"
+    elif build and build[0] == "10.0":
+        # Die Build-Nummer ist eindeutiger als jede Schätzung. 14393 gibt es als Windows 10 1607
+        # (auch LTSB 2016, Support-Ende 13.10.2026) und als Server 2016 – nur eindeutige Fälle melden.
+        if build[1] == "14393" and " oder " not in host.os and "server" not in host.os.lower():
+            erkannt = "Windows 10 1607 / LTSB 2016 (Build 14393, Support-Ende 13.10.2026)"
     else:
         for muster, name in WINDOWS_EOL_MUSTER:
             if muster.search(beschreibung):
@@ -439,6 +456,88 @@ def _regel_betriebssystem(host: Host) -> list[Fund]:
     )]
 
 
+def _regel_windows_feature_update(host: Host) -> list[Fund]:
+    """Windows 11 bekommt je Feature-Update nur 24 (Home/Pro) bzw. 36 Monate (Enterprise) Updates."""
+    build = geraeteinfo.windows_build(host)
+    if not build or build not in geraeteinfo.WINDOWS11_SUPPORT_ENDE:
+        return []
+    if " oder " in host.os or "server" in host.os.lower():
+        return []  # z. B. Build 26100 ohne Hinweis, ob Windows 11 oder Server 2025
+    pro, enterprise = (date.fromisoformat(d) for d in geraeteinfo.WINDOWS11_SUPPORT_ENDE[build])
+    heute = date.today()
+    version = host.os.split(" (Build")[0]
+    massnahmen = ["Auf das aktuelle Feature-Update aktualisieren (Windows Update, WSUS/Intune-Ring oder "
+                  "Installationsassistent).",
+                  "Prüfen, warum das Gerät nicht automatisch aktualisiert wurde (Zurückstellung per GPO, "
+                  "Speicherplatz, Treiber-Sperre)."]
+    if heute > enterprise:
+        return [Fund("windows-feature-update", "hoch", f"{version}: keine Sicherheitsupdates mehr",
+                     f"Für dieses Feature-Update gibt es seit {enterprise:%d.%m.%Y} in keiner Edition mehr Updates.",
+                     massnahmen)]
+    if heute > pro:
+        return [Fund("windows-feature-update", "mittel", f"{version}: Support für Home/Pro beendet",
+                     f"Home- und Pro-Editionen erhalten seit {pro:%d.%m.%Y} keine Sicherheitsupdates mehr. "
+                     f"Enterprise/Education noch bis {enterprise:%d.%m.%Y}. Die Edition ist im Scan nicht "
+                     "sichtbar, bitte am Gerät prüfen (winver).", massnahmen)]
+    return []
+
+
+def _regel_linux_distribution(host: Host) -> list[Fund]:
+    distribution = geraeteinfo.linux_distribution(host)
+    if not distribution or not distribution[1]:
+        return []
+    ende = geraeteinfo.support_ende(distribution[1])
+    if not ende or ende >= date.today():
+        return []
+    ubuntu = distribution[1].startswith("Ubuntu")
+    return [Fund(
+        "linux-eol", "mittel" if ubuntu else "hoch", f"Linux-Distribution ohne Sicherheitsupdates: {distribution[0]}",
+        f"Der reguläre Support endete am {ende:%d.%m.%Y}. Erkannt über das SSH-Banner."
+        + (" Ausnahme: Das System ist über Ubuntu Pro (ESM) abgedeckt." if ubuntu else ""),
+        ["Auf eine unterstützte Version aktualisieren (Ubuntu: do-release-upgrade, Debian: Release-Upgrade "
+         "laut Release Notes).",
+         "Falls das nicht sofort geht: Ubuntu Pro/ESM bzw. Debian ELTS nutzen und das System abschotten."],
+        next((p.port for p in host.ports if p.produkt == "OpenSSH"), None),
+    )]
+
+
+def _regel_udp_dienste(host: Host) -> list[Fund]:
+    funde = []
+    snmp = next((p for p in host.ports if p.protokoll == "udp" and "snmp-sysdescr" in p.skripte), None)
+    if snmp:
+        funde.append(Fund(
+            "snmp-public", "hoch", "SNMP mit Standard-Community „public“ lesbar",
+            "Jeder im Netz kann per SNMP die Gerätekonfiguration auslesen (Schnittstellen, ARP- und Routing-Tabellen, "
+            "teils Benutzer und Software). SNMP v1/v2c überträgt alles im Klartext.",
+            ["Community „public“ entfernen bzw. durch einen langen, zufälligen Wert ersetzen.",
+             "Besser: auf SNMPv3 mit Authentifizierung und Verschlüsselung (authPriv) umstellen.",
+             "SNMP-Zugriff per ACL nur vom Monitoring-Server erlauben, nicht genutztes SNMP abschalten."],
+            snmp.port,
+        ))
+    if "nbstat" in host.host_skripte:
+        funde.append(Fund(
+            "netbios", "niedrig", "NetBIOS-Namensdienst aktiv (UDP 137)",
+            "NetBIOS gibt Rechnername, Arbeitsgruppe und teils den angemeldeten Benutzer preis. Zusammen mit "
+            "LLMNR ist NBT-NS ein beliebter Weg, im lokalen Netz Anmeldedaten abzufangen (Responder).",
+            ["NetBIOS über TCP/IP deaktivieren: per DHCP-Option 001 (Microsoft) „NetBIOS deaktivieren“ oder "
+             "in den Adaptereinstellungen (WINS-Reiter).",
+             "LLMNR per GPO abschalten: Computerkonfiguration > Administrative Vorlagen > Netzwerk > DNS-Client > "
+             "„Multicastnamensauflösung deaktivieren“."],
+            137,
+        ))
+    upnp = next((p for p in host.ports if p.protokoll == "udp" and "upnp-info" in p.skripte), None)
+    if upnp:
+        funde.append(Fund(
+            "upnp", "niedrig", "UPnP antwortet (UDP 1900)",
+            "UPnP verrät Modell und Firmware und erlaubt bei Routern teils, ohne Anmeldung Portweiterleitungen "
+            "einzurichten. In Firmennetzen wird es selten gebraucht.",
+            ["UPnP in der Geräteoberfläche deaktivieren, sofern es nicht gebraucht wird.",
+             "Windows-Clients: Dienst „SSDP-Suche“ per GPO deaktivieren, wenn keine UPnP-Geräte genutzt werden."],
+            upnp.port,
+        ))
+    return funde
+
+
 REGELN = [
     _regel_klartext_protokolle,
     _regel_smb,
@@ -448,11 +547,15 @@ REGELN = [
     _regel_tls_zertifikat,
     _regel_ssh,
     _regel_betriebssystem,
+    _regel_windows_feature_update,
+    _regel_linux_distribution,
+    _regel_udp_dienste,
 ]
 
 
 def host_bewerten(host: Host) -> Host:
-    """Setzt Rolle und Befunde eines Hosts (vorhandene CVEs bleiben erhalten)."""
+    """Setzt Geräteinfos, Rolle und Befunde eines Hosts (vorhandene CVEs bleiben erhalten)."""
+    geraeteinfo.anreichern(host)
     host.rolle = rolle_erkennen(host)
     funde: list[Fund] = []
     for regel in REGELN:

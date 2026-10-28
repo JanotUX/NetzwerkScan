@@ -4,6 +4,8 @@ Ablaufsteuerung des Scans. Läuft in einem Hintergrund-Thread, damit das Fenster
 Ablauf:
   1. Geräte-Erkennung (Ping-Scan, nmap -sn) über alle eingegebenen Teilnetze.
   2. Dienst-Scan der gefundenen Geräte in kleinen Paketen (nmap -sV, -O, sichere NSE-Skripte).
+     Mit "Erweiterter Geräte-Erkennung" pro Paket zusätzlich ein kurzer UDP-Scan auf NetBIOS, SNMP,
+     UPnP und mDNS – darüber verraten Drucker, Switches, NAS, Apple-Geräte & Co. Modell und Firmware.
      Jedes fertige Paket erscheint sofort in der Oberfläche.
   3. Bewertung (Regeln + Hardening-Empfehlungen), optional CVE-Abgleich, Vergleich mit dem letzten Scan.
 
@@ -59,8 +61,15 @@ NSE_SKRIPTE = ",".join(
         "ssh2-enum-algos",
         "ftp-anon",
         "vnc-info",
+        "nbstat",  # NetBIOS-Name, angemeldeter Benutzer, MAC – läuft nur bei Geräten mit Port 135/139/445
     ]
 )
+
+# UDP-Dienste, die bereitwillig Auskunft über das Gerät geben. Alle Skripte sind "safe":
+# nbstat fragt den NetBIOS-Namen ab, snmp-sysdescr liest die Systembeschreibung mit der
+# Standard-Community "public", upnp-info und dns-service-discovery lesen die Geräteangaben.
+UDP_PORTS = "137,161,1900,5353"
+UDP_SKRIPTE = "nbstat,snmp-sysdescr,upnp-info,dns-service-discovery"
 
 DISCOVERY_PROBES = ["-PE", "-PP", "-PS21,22,23,25,80,135,139,443,445,3389,8080,9100", "-PA80,443"]
 
@@ -92,15 +101,40 @@ def discovery_befehl(nmap: str, zielliste: str, ausnahmeliste: str | None, xml: 
     return befehl
 
 
-def dienst_befehl(nmap: str, zielliste: str, xml: str, profil: str, schonend: bool, admin: bool) -> list[str]:
+def dienst_befehl(nmap: str, zielliste: str, xml: str, profil: str, schonend: bool, admin: bool,
+                  erweitert: bool = False) -> list[str]:
     p = PROFILE[profil]
     befehl = [nmap, "-Pn", "-sV", "-T3", *p["ports"], "--max-retries", "2", "--host-timeout", p["host_timeout"]]
     befehl += ["--script", NSE_SKRIPTE, "--script-timeout", "60s", "-iL", zielliste, "-oX", xml, "--stats-every", "3s"]
     if admin:
-        befehl += ["-O", "--osscan-limit"]
+        # Erweitert: OS-Erkennung auch bei Geräten ohne geschlossenen Port versuchen und die beste
+        # Schätzung ausgeben, statt bei unsicheren Treffern gar nichts zu melden.
+        befehl += ["-O", "--osscan-guess"] if erweitert else ["-O", "--osscan-limit"]
     if schonend:
         befehl += ["--max-rate", "100", "--max-parallelism", "16"]
     return befehl
+
+
+def udp_befehl(nmap: str, zielliste: str, xml: str, schonend: bool) -> list[str]:
+    """Kurzer UDP-Scan auf vier Ports (braucht Administratorrechte)."""
+    befehl = [nmap, "-sU", "-Pn", "-T3", "-p", UDP_PORTS, "--max-retries", "1", "--host-timeout", "5m",
+              "--script", UDP_SKRIPTE, "--script-timeout", "30s", "-iL", zielliste, "-oX", xml, "--stats-every", "3s"]
+    if schonend:
+        befehl += ["--max-rate", "100"]
+    return befehl
+
+
+def udp_zusammenfuehren(host: Host, udp: Host | None) -> None:
+    """Übernimmt die Ergebnisse des UDP-Scans in den Host aus dem TCP-Scan."""
+    if udp is None:
+        return
+    vorhanden = {(p.port, p.protokoll) for p in host.ports}
+    host.ports.extend(p for p in udp.ports if (p.port, p.protokoll) not in vorhanden)
+    for skript, ausgabe in udp.host_skripte.items():
+        host.host_skripte.setdefault(skript, ausgabe)
+    host.mac = host.mac or udp.mac
+    host.hersteller = host.hersteller or udp.hersteller
+    host.ttl = host.ttl or udp.ttl
 
 
 class ScanAbgebrochen(Exception):
@@ -129,6 +163,7 @@ class Scanner:
         profil: str,
         schonend: bool,
         nachbearbeitung: Callable[[ScanErgebnis, Callable[[str, float], None]], None] | None = None,
+        erweitert: bool = True,
     ) -> None:
         if self.laeuft:
             raise RuntimeError("Es läuft bereits ein Scan.")
@@ -146,7 +181,7 @@ class Scanner:
         self._setzen(laeuft=True, phase="Vorbereitung", fortschritt=0.0, meldung="Scan wird gestartet …",
                      fehler="", gefunden=0, fertig=0)
         self._thread = threading.Thread(
-            target=self._ausfuehren, args=(profil, schonend, nachbearbeitung), daemon=True
+            target=self._ausfuehren, args=(profil, schonend, nachbearbeitung, erweitert), daemon=True
         )
         self._thread.start()
 
@@ -205,13 +240,14 @@ class Scanner:
         if rueckgabe != 0:
             raise RuntimeError("nmap meldet einen Fehler:\n" + "\n".join(letzte_zeilen))
 
-    def _ausfuehren(self, profil: str, schonend: bool, nachbearbeitung) -> None:
+    def _ausfuehren(self, profil: str, schonend: bool, nachbearbeitung, erweitert: bool = True) -> None:
         ergebnis = self.ergebnis
         assert ergebnis is not None
         admin = ist_admin()
         if not admin:
             ergebnis.hinweise.append(
-                "Ohne Administratorrechte: keine Betriebssystem-Erkennung, eingeschränkte MAC-Erkennung."
+                "Ohne Administratorrechte: keine Betriebssystem-Erkennung, kein UDP-Scan (SNMP, UPnP, mDNS), "
+                "eingeschränkte MAC-Erkennung."
             )
         try:
             with tempfile.TemporaryDirectory(dir=self.arbeitsordner) as tmp:
@@ -220,7 +256,7 @@ class Scanner:
                 if not gefunden:
                     self._setzen(meldung="Keine aktiven Geräte gefunden.")
                 else:
-                    self._dienste(tmp_pfad, gefunden, profil, schonend, admin)
+                    self._dienste(tmp_pfad, gefunden, profil, schonend, admin, erweitert)
             if nachbearbeitung:
                 self._setzen(phase="Auswertung", meldung="Ergebnisse werden ausgewertet …")
                 nachbearbeitung(ergebnis, lambda text, anteil: self._setzen(meldung=text, fortschritt=0.95 + 0.05 * anteil))
@@ -258,26 +294,42 @@ class Scanner:
         self._setzen(gefunden=len(ips), fortschritt=0.1, meldung=f"{len(ips)} aktive Geräte gefunden.")
         return ips
 
-    def _dienste(self, tmp: Path, ips: list[str], profil: str, schonend: bool, admin: bool) -> None:
+    def _dienste(self, tmp: Path, ips: list[str], profil: str, schonend: bool, admin: bool,
+                 erweitert: bool = True) -> None:
         pakete = [ips[i : i + PAKETGROESSE] for i in range(0, len(ips), PAKETGROESSE)]
+        mit_udp = erweitert and admin
+        anteil_tcp = 0.8 if mit_udp else 1.0
+        schritt = 0.85 / len(pakete)
         for nummer, paket in enumerate(pakete):
             if self._abbruch.is_set():
                 raise ScanAbgebrochen()
             zielliste = tmp / f"paket_{nummer}.txt"
             zielliste.write_text("\n".join(paket), encoding="utf-8")
             xml = tmp / f"paket_{nummer}.xml"
-            basis = 0.1 + 0.85 * nummer / len(pakete)
-            self._setzen(
-                phase="Dienst-Scan",
-                fortschritt=basis,
-                meldung=f"Prüfe Dienste: Paket {nummer + 1} von {len(pakete)} ({paket[0]} – {paket[-1]})",
-            )
-            befehl = dienst_befehl(self.nmap, str(zielliste), str(xml), profil, schonend, admin)
+            basis = 0.1 + schritt * nummer
+            bereich = f"Paket {nummer + 1} von {len(pakete)} ({paket[0]} – {paket[-1]})"
+            self._setzen(phase="Dienst-Scan", fortschritt=basis, meldung=f"Prüfe Dienste: {bereich}")
+            befehl = dienst_befehl(self.nmap, str(zielliste), str(xml), profil, schonend, admin, erweitert)
             self._nmap_ausfuehren(
-                befehl, lambda anteil, b=basis: self._setzen(fortschritt=b + 0.85 / len(pakete) * anteil)
+                befehl, lambda anteil, b=basis: self._setzen(fortschritt=b + schritt * anteil_tcp * anteil)
             )
             hosts, _ = nmap_parser.xml_datei_lesen(str(xml))
             gescannt = {h.ip: h for h in hosts}
+            udp_hosts: dict[str, Host] = {}
+            if mit_udp:
+                udp_xml = tmp / f"paket_{nummer}_udp.xml"
+                self._setzen(meldung=f"Lese Geräteinfos (NetBIOS, SNMP, UPnP, mDNS): {bereich}")
+                b = basis + schritt * anteil_tcp
+                try:
+                    self._nmap_ausfuehren(
+                        udp_befehl(self.nmap, str(zielliste), str(udp_xml), schonend),
+                        lambda anteil, b=b: self._setzen(fortschritt=b + schritt * (1 - anteil_tcp) * anteil),
+                    )
+                    udp_hosts = {h.ip: h for h in nmap_parser.xml_datei_lesen(str(udp_xml))[0]}
+                except (RuntimeError, OSError, nmap_parser.NmapXmlFehler) as fehler:
+                    # Die Zusatzinfos sind verzichtbar – der Scan läuft ohne sie weiter.
+                    meldung = str(fehler).splitlines()[0] if str(fehler) else type(fehler).__name__
+                    self.ergebnis.hinweise.append(f"UDP-Geräteinfos für {bereich} nicht verfügbar: {meldung}")
             neue: list[Host] = []
             for ip in paket:
                 # Ein Gerät, das im Dienst-Scan nicht antwortet, wird trotzdem mit den Discovery-Daten geführt.
@@ -286,6 +338,9 @@ class Scanner:
                 host.mac = host.mac or vorher.mac
                 host.hersteller = host.hersteller or vorher.hersteller
                 host.hostname = host.hostname or vorher.hostname
+                # Die TTL aus dem Ping ist am aussagekräftigsten (direkte Antwort des Geräts).
+                host.ttl = vorher.ttl or host.ttl
+                udp_zusammenfuehren(host, udp_hosts.get(ip))
                 regeln.host_bewerten(host)
                 neue.append(host)
             with self._sperre:
