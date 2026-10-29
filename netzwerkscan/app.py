@@ -133,7 +133,8 @@ class Api:
 
     def _nachbearbeiten(self, ergebnis: ScanErgebnis, fortschritt, mit_cve: bool) -> None:
         """Nach dem Scan: CVE-Abgleich, Vergleich mit dem letzten Scan, Speichern."""
-        if mit_cve and ergebnis.hosts:
+        # Nach Abbruch oder Fehler wird nur gespeichert: Der CVE-Abgleich kann viele Minuten dauern.
+        if mit_cve and ergebnis.hosts and not ergebnis.abgebrochen:
             abfrage = CveAbfrage(self._datenordner / "cve_cache.json", einstellungen.laden().get("nvd_schluessel", ""))
             ergebnis.hinweise.extend(abfrage.hosts_anreichern(ergebnis.hosts, fortschritt))
         vorher = self._speicher.vorheriger(ergebnis.id)

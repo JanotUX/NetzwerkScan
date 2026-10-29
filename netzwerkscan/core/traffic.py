@@ -306,7 +306,7 @@ def pcap_analysieren(pfad: str, fortschritt: Callable[[int], None] | None = None
 def live_mitschneiden(schnittstelle: str, sekunden: int, abbruch: Callable[[], bool] | None = None,
                       fortschritt: Callable[[int], None] | None = None) -> dict:
     """Hört `sekunden` lang passiv an der Netzwerkkarte mit (es wird nichts gespeichert außer Statistiken)."""
-    from scapy.all import sniff
+    from scapy.all import AsyncSniffer
 
     analyse = TrafficAnalyse()
     start = time.time()
@@ -316,13 +316,20 @@ def live_mitschneiden(schnittstelle: str, sekunden: int, abbruch: Callable[[], b
         if fortschritt and analyse.pakete % 500 == 0:
             fortschritt(analyse.pakete)
 
-    sniff(
-        iface=schnittstelle,
-        prn=verarbeiten,
-        store=False,
-        timeout=max(5, min(sekunden, 3600)),
-        stop_filter=lambda _: bool(abbruch and abbruch()) or analyse.pakete >= MAX_PAKETE,
-    )
+    # stop_filter greift nur, wenn ein Paket ankommt. In einem ruhigen Netz würde "Abbrechen" dann
+    # bis zum Ende der Zeit nichts bewirken – deshalb wird hier zusätzlich zweimal pro Sekunde geprüft.
+    mitschnitt = AsyncSniffer(iface=schnittstelle, prn=verarbeiten, store=False,
+                              timeout=max(5, min(sekunden, 3600)),
+                              stop_filter=lambda _: analyse.pakete >= MAX_PAKETE)
+    mitschnitt.start()
+    while mitschnitt.thread.is_alive():
+        if abbruch and abbruch() and mitschnitt.running:
+            try:
+                mitschnitt.stop(join=False)
+            except Exception:  # noch nicht ganz gestartet – beim nächsten Durchlauf erneut versuchen
+                pass
+        mitschnitt.thread.join(timeout=0.5)
+    mitschnitt.join()  # gibt einen Fehler des Mitschnitts (z. B. fehlende Rechte) weiter
     ergebnis = analyse.auswerten()
     ergebnis["dauer_sekunden"] = round(time.time() - start, 1)
     return ergebnis

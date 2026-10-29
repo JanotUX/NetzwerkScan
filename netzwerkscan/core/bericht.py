@@ -12,7 +12,10 @@ einschleusen kann.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import math
+import re
 from datetime import datetime
 
 from jinja2 import Environment, select_autoescape
@@ -48,6 +51,7 @@ VORLAGE = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-{{ skript_hash }}'; base-uri 'none'; form-action 'none'">
 <title>Netzwerk-Audit {{ scan.gestartet[:10] }}</title>
 <style>
 :root{--bg:#f4f6fa;--fl:#fff;--fl2:#eef1f6;--rand:#dde2ea;--text:#1a2230;--text2:#5b6576;--akzent:#2563eb;color-scheme:light}
@@ -281,6 +285,11 @@ a{color:var(--akzent)}
 </html>
 """
 
+# Zweite Schutzschicht neben dem Autoescaping: Die CSP des Berichts erlaubt nur genau das eine
+# mitgelieferte Skript (per Hash) und lädt nichts nach. Selbst eingeschleustes HTML bliebe wirkungslos.
+_skript = re.search(r"<script>(.*?)</script>", VORLAGE, re.S).group(1)
+_SKRIPT_HASH = base64.b64encode(hashlib.sha256(_skript.encode("utf-8")).digest()).decode("ascii")
+
 _umgebung = Environment(autoescape=select_autoescape(default=True, default_for_string=True))
 _vorlage = _umgebung.from_string(VORLAGE)
 
@@ -325,5 +334,6 @@ def html_erzeugen(scan: ScanErgebnis, traffic: dict | None = None) -> str:
         schweregrade=SCHWEREGRADE,
         datum=_datum,
         version=__version__,
+        skript_hash=_SKRIPT_HASH,
         erstellt=datetime.now().strftime("%d.%m.%Y %H:%M"),
     )

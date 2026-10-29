@@ -15,6 +15,7 @@ maximale Paketrate. Es werden nur NSE-Skripte der Kategorie "safe" verwendet, ke
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import subprocess
@@ -28,6 +29,8 @@ from typing import Callable
 from netzwerkscan.core import nmap_parser, regeln
 from netzwerkscan.core.modell import Host, ScanErgebnis
 from netzwerkscan.core.nmap_finder import OHNE_KONSOLE
+
+_log = logging.getLogger(__name__)
 
 # Wie viele Geräte pro nmap-Aufruf im Dienst-Scan geprüft werden.
 PAKETGROESSE = 32
@@ -259,20 +262,40 @@ class Scanner:
                     self._dienste(tmp_pfad, gefunden, profil, schonend, admin, erweitert)
             if nachbearbeitung:
                 self._setzen(phase="Auswertung", meldung="Ergebnisse werden ausgewertet …")
-                nachbearbeitung(ergebnis, lambda text, anteil: self._setzen(meldung=text, fortschritt=0.95 + 0.05 * anteil))
+                nachbearbeitung(ergebnis, self._auswertung_fortschritt)
             self._setzen(meldung=f"Fertig: {len(ergebnis.hosts)} Geräte gescannt.")
         except ScanAbgebrochen:
             ergebnis.abgebrochen = True
             ergebnis.hinweise.append("Der Scan wurde abgebrochen, die Ergebnisse sind unvollständig.")
-            if nachbearbeitung and ergebnis.hosts:
-                nachbearbeitung(ergebnis, lambda *_: None)
+            self._teilergebnis_sichern(nachbearbeitung)
             self._setzen(meldung="Scan abgebrochen.")
         except Exception as fehler:  # Fehler sichtbar machen statt den Thread still sterben zu lassen
+            _log.exception("Scan mit Fehler beendet")
+            # Unvollständig wie ein abgebrochener Scan: nicht als Vergleichsbasis verwenden.
+            ergebnis.abgebrochen = True
             ergebnis.hinweise.append(f"Fehler: {fehler}")
+            self._teilergebnis_sichern(nachbearbeitung)
             self._setzen(fehler=str(fehler), meldung="Der Scan ist mit einem Fehler beendet worden.")
         finally:
             ergebnis.beendet = datetime.now().isoformat(timespec="seconds")
             self._setzen(laeuft=False, phase="Fertig", fortschritt=1.0, ergebnis_id=ergebnis.id)
+
+    def _auswertung_fortschritt(self, text: str, anteil: float) -> None:
+        # Wird bei jedem Schritt des CVE-Abgleichs aufgerufen; so lässt sich auch diese Phase abbrechen.
+        if self._abbruch.is_set():
+            raise ScanAbgebrochen()
+        self._setzen(meldung=text, fortschritt=0.95 + 0.05 * anteil)
+
+    def _teilergebnis_sichern(self, nachbearbeitung) -> None:
+        """Speichert die bis dahin gescannten Geräte (ohne CVE-Abgleich), damit nichts verloren geht."""
+        ergebnis = self.ergebnis
+        if not (nachbearbeitung and ergebnis.hosts):
+            return
+        try:
+            nachbearbeitung(ergebnis, lambda *_: None)
+        except Exception as fehler:
+            _log.exception("Teilergebnis konnte nicht gespeichert werden")
+            ergebnis.hinweise.append(f"Teilergebnis nicht gespeichert: {fehler}")
 
     def _discovery(self, tmp: Path, schonend: bool, admin: bool) -> list[str]:
         ergebnis = self.ergebnis

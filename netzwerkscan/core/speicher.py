@@ -46,6 +46,8 @@ class Speicher:
                 daten = json.loads(datei.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
+            if not isinstance(daten, dict):
+                continue
             eintraege.append({
                 "id": daten.get("id", datei.stem),
                 "gestartet": daten.get("gestartet", ""),

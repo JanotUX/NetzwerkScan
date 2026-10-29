@@ -11,11 +11,14 @@ und sie in REGELN eintragen.
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import date, datetime
 
 from netzwerkscan.core import geraeteinfo
 from netzwerkscan.core.modell import Fund, Host, Port
+
+_log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Wissensbasis
@@ -335,7 +338,7 @@ def _regel_web(host: Host) -> list[Fund]:
         if not _ist_web(p):
             continue
         header = p.skripte.get("http-headers", "") + "\n" + p.skripte.get("http-server-header", "")
-        php = re.search(r"PHP/(\d+)\.(\d+)(?:\.(\d+))?", header) or re.search(r"PHP/(\d+)\.(\d+)", p.version + p.zusatz)
+        php = re.search(r"PHP/(\d{1,4})\.(\d{1,4})(?:\.(\d{1,4}))?", header) or re.search(r"PHP/(\d{1,4})\.(\d{1,4})", p.version + p.zusatz)
         if php:
             haupt = f"{php.group(1)}.{php.group(2)}"
             voll = php.group(0).split("/", 1)[1]
@@ -365,7 +368,7 @@ def _regel_web(host: Host) -> list[Fund]:
                 "Diese IIS-Version läuft nur auf einem Windows ohne Sicherheitsupdates.",
                 ["Server auf ein unterstütztes Windows Server migrieren."], p.port,
             ))
-        apache = re.search(r"Apache/(\d+)\.(\d+)", header + " " + p.software)
+        apache = re.search(r"Apache/(\d{1,4})\.(\d{1,4})", header + " " + p.software)
         if apache and (int(apache.group(1)), int(apache.group(2))) < (2, 4):
             funde.append(Fund(
                 f"apache-eol-{p.port}", "hoch", f"Veralteter Apache {apache.group(0)} (Port {p.port})",
@@ -555,10 +558,22 @@ REGELN = [
 
 def host_bewerten(host: Host) -> Host:
     """Setzt Geräteinfos, Rolle und Befunde eines Hosts (vorhandene CVEs bleiben erhalten)."""
-    geraeteinfo.anreichern(host)
-    host.rolle = rolle_erkennen(host)
+    # Alle Eingaben stammen von den Geräten selbst. Eine unerwartete Antwort darf nur die betroffene
+    # Regel ausfallen lassen, nicht den ganzen Scan beenden (nach Stunden ohne gespeichertes Ergebnis).
+    try:
+        geraeteinfo.anreichern(host)
+    except Exception:
+        _log.exception("Geräteinfos für %s nicht auswertbar", host.ip)
+    try:
+        host.rolle = rolle_erkennen(host)
+    except Exception:
+        _log.exception("Rolle für %s nicht erkennbar", host.ip)
+        host.rolle = host.rolle or "Unbekannt"
     funde: list[Fund] = []
     for regel in REGELN:
-        funde.extend(regel(host))
+        try:
+            funde.extend(regel(host))
+        except Exception:
+            _log.exception("Regel %s für %s fehlgeschlagen", regel.__name__, host.ip)
     host.funde = funde
     return host
