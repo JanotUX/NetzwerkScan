@@ -88,7 +88,7 @@ def windows_name(build: int, hinweis_server: bool | None) -> str | None:
 def windows_build(host: Host) -> int | None:
     """Build-Nummer aus rdp-ntlm-info (z. B. 19045), sonst None."""
     for p in host.ports:
-        treffer = re.search(r"Product_Version:\s*\d+\.\d+\.(\d+)", p.skripte.get("rdp-ntlm-info", ""))
+        treffer = re.search(r"Product_Version:\s*\d+\.\d+\.(\d{1,9})\b", p.skripte.get("rdp-ntlm-info", ""))
         if treffer:
             return int(treffer.group(1))
     return None
@@ -218,7 +218,7 @@ def mdns(host: Host) -> tuple[list[str], str, str]:
     dienste = sorted({m.group(1) for m in re.finditer(r"^\s*\d+/(?:tcp|udp)\s+(\S+)", ausgabe, re.M)})
     # model= (Apple), ty= (Drucker), md= (Chromecast & Co.)
     modell = re.search(r"^\s*(?:model|ty|md)=(.+)$", ausgabe, re.M)
-    darwin = re.search(r"^\s*osxvers=(\d+)", ausgabe, re.M)
+    darwin = re.search(r"^\s*osxvers=(\d{1,4})\b", ausgabe, re.M)
     macos = MACOS_VERSIONEN.get(int(darwin.group(1)), f"macOS (Darwin {darwin.group(1)})") if darwin else ""
     return ([d for d in dienste if d != "device-info"], modell.group(1).strip()[:80] if modell else "", macos)
 

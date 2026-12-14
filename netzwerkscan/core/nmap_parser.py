@@ -8,6 +8,8 @@ manipulierte XML-Dateien (z. B. "Billion Laughs") keinen Schaden anrichten.
 
 from __future__ import annotations
 
+import ipaddress
+
 from defusedxml import ElementTree
 
 from netzwerkscan.core.modell import Host, Port
@@ -27,7 +29,12 @@ def _host_lesen(knoten) -> Host | None:
     for adresse in knoten.findall("address"):
         art = adresse.get("addrtype")
         if art == "ipv4":
-            host.ip = adresse.get("addr", "")
+            # Importierte Dateien können beliebigen Text enthalten. Nur echte IPv4-Adressen übernehmen,
+            # sonst scheitern Sortierung, Bericht und die Links "Im Browser öffnen".
+            try:
+                host.ip = str(ipaddress.IPv4Address(adresse.get("addr", "")))
+            except ValueError:
+                host.ip = ""
         elif art == "mac":
             host.mac = adresse.get("addr", "")
             host.hersteller = adresse.get("vendor", "")
@@ -47,7 +54,13 @@ def _host_lesen(knoten) -> Host | None:
         ):
             continue
         host.ttl = max(host.ttl, _ttl(zustand))
-        port = Port(port=int(p.get("portid", "0")), protokoll=p.get("protocol", "tcp"), zustand="open")
+        try:
+            nummer = int(p.get("portid", ""))
+        except ValueError:
+            continue
+        if not 0 < nummer < 65536:
+            continue
+        port = Port(port=nummer, protokoll=p.get("protocol", "tcp"), zustand="open")
         dienst = p.find("service")
         if dienst is not None:
             port.dienst = dienst.get("name", "")
@@ -62,13 +75,13 @@ def _host_lesen(knoten) -> Host | None:
         port.skripte = skripte
         host.ports.append(port)
 
-    beste = None
+    beste, beste_genauigkeit = None, -1
     for treffer in knoten.findall("os/osmatch"):
-        genauigkeit = int(treffer.get("accuracy", "0"))
-        if beste is None or genauigkeit > int(beste.get("accuracy", "0")):
-            beste = treffer
+        genauigkeit = _zahl(treffer.get("accuracy"))
+        if genauigkeit > beste_genauigkeit:
+            beste, beste_genauigkeit = treffer, genauigkeit
     if beste is not None:
-        host.os, host.os_genauigkeit = beste.get("name", ""), int(beste.get("accuracy", "0"))
+        host.os, host.os_genauigkeit = beste.get("name", ""), beste_genauigkeit
         klasse = beste.find("osclass")
         if klasse is not None:
             host.os_klasse = {
@@ -85,12 +98,16 @@ def _host_lesen(knoten) -> Host | None:
     return host
 
 
-def _ttl(knoten) -> int:
-    """TTL der Antwort (reason_ttl), die nmap bei Status und Ports mitschreibt."""
+def _zahl(text: str | None) -> int:
     try:
-        return int(knoten.get("reason_ttl", "0")) if knoten is not None else 0
+        return int(text or 0)
     except ValueError:
         return 0
+
+
+def _ttl(knoten) -> int:
+    """TTL der Antwort (reason_ttl), die nmap bei Status und Ports mitschreibt."""
+    return _zahl(knoten.get("reason_ttl")) if knoten is not None else 0
 
 
 def xml_lesen(inhalt: str | bytes) -> tuple[list[Host], dict]:
